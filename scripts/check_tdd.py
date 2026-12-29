@@ -109,10 +109,15 @@ LEAD = re.compile(r"""(?:
 )$""", re.X)
 
 
+# Story #507: what may follow a path: `::test`, a line number (`:42`, `#L42-L50`), then punctuation that ends there.
+END = (r"(?=(?:::\S*|(?::\d+){1,2}|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?[.:!?]*"
+       r"(?:$|->|\\\n|[\s`'\"<>()\[\]|,;*\u2014\u2013\u2026\u2192]))")
+
+
 def named_in(section: str, path: str) -> bool:
     """The full path stands in the section with a true boundary on both sides (`./`, `../` or `/` may come first).
-    Story #507: `/`, `~`, `-x`, `+x` and the like after it make it a longer name (`#L42` is a line); before it only LEAD may stand."""
-    pattern = rf"(?:(?:\.\.?/)+|/)?{re.escape(path)}(?![\w/~]|[.+=@%$-]\w|#(?!L\d)\w)"
+    Story #507: before it only LEAD may stand; after it only END. Anything else makes it part of a longer name."""
+    pattern = rf"(?:(?:\.\.?/)+|/)?{re.escape(path)}{END}"
     return any(LEAD.search(section[section.rfind("\n", 0, m.start()) + 1:m.start()]) for m in re.finditer(pattern, section))
 
 

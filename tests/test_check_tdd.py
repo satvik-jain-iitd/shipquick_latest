@@ -513,8 +513,26 @@ def test_s507_a_longer_filename_by_suffix_does_not_count(line):
 
 
 @pytest.mark.parametrize("line", [
-    "- {p}#L42", "- {p}#L10-L20", "- {p}:42:7", "- {p}::TestA::test_b[x+1]", "- {p} + tests/test_other.py", "- {p}+", "- ({p})+",
+    "- {p}#L42", "- {p}#L10-L20", "- {p}:42:7", "- {p}::TestA::test_b[x+1]", "- {p} + tests/test_other.py", "- ({p})+",
 ])
 def test_s507_line_references_selectors_and_punctuation_still_pass(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42backup", "- {p}#L42.bak", "- {p}#L10-L20x", "- {p}:42backup", "- {p}:backup", "- {p}++backup",
+    "- {p}--old", "- {p}..bak", "- {p}+(copy)", "- {p}!backup", "- {p}&x", "- {p}{{a}}", "- {p}^orig", "- {p}+",
+])
+def test_s507_only_a_selector_a_line_number_or_end_punctuation_may_follow(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42C3-L50", "- {p}:42: AssertionError", "- {p}...", "- {p}?", "- {p}\u2014fails first", "- {p}\u2026",
+    "- {p}'s own test", "- {p}->red", "- {p}\\\nmore words",
+])
+def test_s507_end_punctuation_after_the_path_still_passes(line):
     ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
     assert ok, msg
