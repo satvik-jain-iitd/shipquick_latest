@@ -92,3 +92,15 @@ def test_an_unreadable_api_refuses(monkeypatch):
         returncode, stdout = 1, ""
     monkeypatch.setattr(gc.subprocess, "run", lambda *a, **k: R())
     assert gc.main(["--repo", REPO, "--sha", SHA, "--event", "pull_request", "--pr", "7"]) == 1
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CHILD_CALLER = "jobs:\n  shipquick-checks:\n    uses: satvik-jain-iitd/shipquick_latest/.github/workflows/checks.yml@" + "c" * 40 + " # v0.16.0\n"
+
+
+def test_the_kits_own_caller_template_does_not_make_it_a_child():
+    assert not gc.is_child((ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"))
+
+
+def test_a_caller_that_uses_the_kit_from_another_repo_is_a_child():
+    assert gc.is_child(CHILD_CALLER) and not gc.is_child("") and not gc.is_child("# uses: o/r/.github/workflows/checks.yml@x\n")

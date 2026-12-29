@@ -14,6 +14,7 @@ REVIEWER = "satvik-jain-iitd"
 STUB = """#!/usr/bin/env bash
 # the protection call always carries --jq in the script: the stub applies the same filter
 echo "$*" >> "$STUB_DIR/calls.log"
+child_caller() { [ -f "$STUB_DIR/caller_b64" ] && base64 -d <"$STUB_DIR/caller_b64" | grep -qE 'uses: [^.#].*/\.github/workflows/checks\.yml@'; }
 case "$1" in
   auth) [ "$2" = token ] && { echo "tok-$4"; exit 0; } ;;
   repo) case "$*" in *defaultBranchRef*) echo '{"defaultBranchRef":{"name":"main"}}' ;; *) echo "o/r" ;; esac; exit 0 ;;
@@ -28,13 +29,13 @@ case "$1" in
       esac ;;
   api) case "$*" in
          *actions/runs/*/jobs*)
-           name=gate; [ -f "$STUB_DIR/caller_b64" ] && name="shipquick-checks / gate"
+           name=gate; child_caller && name="shipquick-checks / gate"
            [ -f "$STUB_DIR/jobs.ndjson" ] && { cat "$STUB_DIR/jobs.ndjson"; exit 0; }
            echo "{\\"name\\":\\"$name\\",\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\"}"; exit 0 ;;
          *actions/runs*)
            [ -f "$STUB_DIR/runs_unreadable" ] && { echo "gh: rate limited" >&2; exit 1; }
            [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }
-           wf=ci; [ -f "$STUB_DIR/caller_b64" ] && wf=shipquick-call
+           wf=ci; child_caller && wf=shipquick-call
            repo=$(echo "$*" | sed -n 's#.*repos/\\([^ ]*\\)/actions/runs.*#\\1#p')
            jq -cn --arg repo "$repo" --arg p ".github/workflows/$wf.yml" --arg sha "$(jq -r .headRefOid "$STUB_DIR/pr.json")" '{id: 1, path: $p, head_sha: $sha, head_repository: {full_name: $repo}, event: "pull_request", pull_requests: [{number: 12}], run_number: 1, run_attempt: 1, status: "completed", conclusion: "success"}'; exit 0 ;;
          *protection*) [ -f "$STUB_DIR/protection.json" ] && { jq -r ".required_linear_history.enabled" "$STUB_DIR/protection.json"; exit 0; }; exit 1 ;;
@@ -969,3 +970,16 @@ def test_sq005_a_cancelled_newest_run_does_not_merge(env):
     pr = good()
     pr["statusCheckRollup"] = [row("gate", 100)]
     refused(*env(pr=pr, runs=[wf_run(100) | {"conclusion": "cancelled"}]), "cancelled, not success")
+
+
+def test_sq005_the_kits_own_caller_template_on_the_base_does_not_block_its_merge(env):
+    refused_out = env(caller=(ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"))
+    assert refused_out[0].returncode == 0, refused_out[0].stderr
+
+
+def test_sq005_a_child_merge_reads_its_caller_run_and_gate_name(env):
+    caller = "jobs:\n  shipquick-checks:\n    uses: o/shipquick_latest/.github/workflows/checks.yml@abc\n"
+    pr = good()
+    pr["statusCheckRollup"] = [{"name": "shipquick-checks / gate", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+    r, _ = env(pr=pr, caller=caller)
+    assert r.returncode == 0, r.stderr

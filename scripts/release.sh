@@ -40,8 +40,7 @@ fi
 
 sha=$(git rev-parse HEAD)
 # story SQ-CI-005B: only the push run of the trusted workflow on main proves this commit, never a check name alone.
-child=""; [ -f .github/workflows/shipquick-call.yml ] && child=--child
-why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main $child) || refuse "$why"
+why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main --caller-file .github/workflows/shipquick-call.yml) || refuse "$why"
 
 if [ "$dry" -eq 1 ]; then
   echo "dry run: would tag $tag at $sha (gate success on main, notes say $tag, tag is new) and push the tag to origin"
