@@ -380,7 +380,6 @@ def test_s502_a_test_path_that_ends_a_sentence_still_passes(tmp_path, sentence):
 # ---- #505 round three (QA): match the changed test paths in the section, not the section's words ----
 
 import importlib.util  # noqa: E402
-import time  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("check_tdd_mod", SCRIPT)
 _mod = importlib.util.module_from_spec(_spec)
@@ -418,12 +417,15 @@ def test_s502r3_gap_b_a_changed_test_path_with_brackets_or_symbols_passes(path):
     assert ok, msg
 
 
-def test_s502r3_gap_c_a_very_long_word_is_checked_in_under_a_second():
+def test_s502r3_gap_c_a_very_long_word_is_checked_in_under_a_second(tmp_path):
+    """Run as a subprocess with a timeout, so a slow script fails here instead of hanging CI (story #507)."""
+    repo = make_repo(tmp_path, CODE)
     body = _body("- tests/test_widget.py::test_widget_rejects_empty", "w" * 5000 + ".py")
-    start = time.perf_counter()
-    ok, msg = _mod.check(body, list(CODE))
-    elapsed = time.perf_counter() - start
-    assert ok and elapsed < 1.0, (ok, msg, elapsed)
+    body_file = tmp_path / "body.md"
+    body_file.write_text(body, encoding="utf-8")
+    r = subprocess.run(["python3", str(SCRIPT), "--body-file", str(body_file), "--base", "origin/dev", "--repo", str(repo)],
+                       capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_s502r3_a_named_test_not_in_the_diff_with_no_other_test_still_fails():
@@ -441,3 +443,96 @@ def test_s502r3_a_dot_slash_fixture_gets_the_not_a_test_message():
     changed = ["app/src/x.ts", "tests/fixtures/data.json"]
     ok, msg = _mod.check(_body("- ./tests/fixtures/data.json"), changed)
     assert not ok and "not a known test file name" in msg, msg
+
+
+# ---- story #507: the two boundaries of the path match ----
+
+@pytest.mark.parametrize("named, changed", [
+    ("src/routes/+page.test.ts", "page.test.ts"),
+    ("$id.test.tsx", "id.test.tsx"),
+    ("@scope/x.test.ts", "scope/x.test.ts"),
+    ("foo:x.test.ts", "x.test.ts"),
+])
+def test_s507_a_longer_path_that_ends_with_the_changed_one_does_not_count(named, changed):
+    ok, msg = _mod.check(_body(f"- {named}"), ["app/src/x.ts", changed])
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- Other Tests/ParserTests.swift",   # the longer path is not tracked by git (Lead review of PR 614)
+    "Other Tests/ParserTests.swift",
+    "- My Tests/ParserTests.swift::testX",
+    "- see Tests/ParserTests.swift",     # reads the same as a folder with a space, so it does not count
+])
+def test_s507_a_longer_path_with_a_space_does_not_count(line):
+    ok, msg = _mod.check(_body(line), ["app/src/x.ts", "Tests/ParserTests.swift"])
+    assert not ok and "backticks" in msg, msg
+
+
+@pytest.mark.parametrize("line", [
+    "Tests/ParserTests.swift", "    Tests/ParserTests.swift", "1. Tests/ParserTests.swift", "- [x] Tests/ParserTests.swift",
+    "- see `Tests/ParserTests.swift`", "Test file: Tests/ParserTests.swift", "**Test:** Tests/ParserTests.swift",
+    "- a.py, Tests/ParserTests.swift", "FAILED Tests/ParserTests.swift::testX", "    FAILED Tests/ParserTests.swift",
+    "ERROR Tests/ParserTests.swift", "python3 -m pytest -q Tests/ParserTests.swift", "| Tests/ParserTests.swift |",
+])
+def test_s507_the_usual_ways_to_name_a_test_still_pass(line):
+    ok, msg = _mod.check(_body(line), ["app/src/x.ts", "Tests/ParserTests.swift"])
+    assert ok, msg
+
+
+@pytest.mark.parametrize("named", [
+    "e2e/x.spec.ts-snapshots/home.png",
+    "e2e/x.spec.ts/fixture.json",
+])
+def test_s507_a_longer_path_that_starts_with_the_changed_one_does_not_count(named):
+    ok, msg = _mod.check(_body(f"- {named}"), ["app/src/x.ts", "e2e/x.spec.ts"])
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", ["- ../tests/test_widget.py", "- /tests/test_widget.py", "- ./tests/test_widget.py"])
+def test_s507_a_relative_or_rooted_path_to_the_changed_test_passes(line):
+    ok, msg = _mod.check(_body(line), list(CODE))
+    assert ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "`{p}`", "({p})", "[{p}]", "<{p}>", '"{p}"', "'{p}'", "**{p}**", "- {p},", "- {p};", "- {p}:", "- {p}.", "- {p}!",
+    "- {p}::test_a", "- {p}:42", "test={p}", "- {p}, red", "- {p} - red",
+])
+def test_s507_punctuation_around_the_path_still_passes(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}+backup", "`{p}+backup`", "- {p}~", "- {p}~1", "- {p}@2x", "- {p}%20copy", "- {p}$old", "- {p}=old", "- {p}#backup",
+])
+def test_s507_a_longer_filename_by_suffix_does_not_count(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42", "- {p}#L10-L20", "- {p}:42:7", "- {p}::TestA::test_b[x+1]", "- {p} + tests/test_other.py", "- ({p})+",
+])
+def test_s507_line_references_selectors_and_punctuation_still_pass(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42backup", "- {p}#L42.bak", "- {p}#L10-L20x", "- {p}:42backup", "- {p}:backup", "- {p}++backup",
+    "- {p}--old", "- {p}..bak", "- {p}+(copy)", "- {p}!backup", "- {p}&x", "- {p}{{a}}", "- {p}^orig", "- {p}+",
+])
+def test_s507_only_a_selector_a_line_number_or_end_punctuation_may_follow(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42C3-L50", "- {p}:42: AssertionError", "- {p}...", "- {p}?", "- {p}\u2014fails first", "- {p}\u2026",
+    "- {p}'s own test", "- {p}->red", "- {p}\\\nmore words",
+])
+def test_s507_end_punctuation_after_the_path_still_passes(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert ok, msg

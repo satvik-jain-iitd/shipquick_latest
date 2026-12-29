@@ -98,9 +98,27 @@ def is_test_file(path: str) -> bool:
     return any(re.fullmatch(p, base) for p in TEST_NAMES)
 
 
+# Story #507: what may stand right before a path, on its own line. A plain word and a space may not: `Other Tests/x`
+# would then count for `Tests/x`, and no rule can tell those words from prose.
+LEAD = re.compile(r"""(?:
+      ^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?      # line start, list marker, checkbox
+    | [`"'(\[<=*]                                                      # quote, bracket, `=`, bold
+    | \|[ \t]*                                                          # table cell
+    | [,;:][*_]*[ \t]+                                                   # after `, ` `; ` `: `
+    | (?:^|[ \t])(?:FAILED|ERROR|-[\w-]+)[ \t]+                           # pytest output, or a command flag
+)$""", re.X)
+
+
+# Story #507: what may follow a path: `::test`, a line number (`:42`, `#L42-L50`), then punctuation that ends there.
+END = (r"(?=(?:::\S*|(?::\d+){1,2}|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?[.:!?]*"
+       r"(?:$|->|\\\n|[\s`'\"<>()\[\]|,;*\u2014\u2013\u2026\u2192]))")
+
+
 def named_in(section: str, path: str) -> bool:
-    """The full path stands in the section, with a boundary on both sides (`./` may come first)."""
-    return re.search(rf"(?<![\w/.-])(?:\./)?{re.escape(path)}(?![\w]|\.\w)", section) is not None
+    """The full path stands in the section with a true boundary on both sides (`./`, `../` or `/` may come first).
+    Story #507: before it only LEAD may stand; after it only END. Anything else makes it part of a longer name."""
+    pattern = rf"(?:(?:\.\.?/)+|/)?{re.escape(path)}{END}"
+    return any(LEAD.search(section[section.rfind("\n", 0, m.start()) + 1:m.start()]) for m in re.finditer(pattern, section))
 
 
 def words(section: str) -> list:
@@ -122,6 +140,11 @@ def check(body, changed, base_branch="", head_branch=""):
     found = [f for f in changed if is_test_file(f) and named_in(section, f)]
     if found:
         return True, f"tdd OK: {', '.join(found)}"
+    said = {w.split("::")[0] for w in words(section)}
+    hidden = [f for f in changed if is_test_file(f) and f in said]
+    if hidden:
+        return False, (f"the `## Red` section holds {hidden[0]}, but the words before it may be part of a longer path; "
+                       f"start the line with the path, or put it in backticks")
     test_like = [w.split("::")[0] for w in words(section) if is_test_file(w.split("::")[0])]
     if test_like:
         missing = list(dict.fromkeys(test_like))
