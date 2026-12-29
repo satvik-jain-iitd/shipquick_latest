@@ -458,17 +458,26 @@ def test_s507_a_longer_path_that_ends_with_the_changed_one_does_not_count(named,
     assert not ok, msg
 
 
-def test_s507_a_longer_path_with_a_space_does_not_count(tmp_path):
-    repo = make_repo(tmp_path, {"My Tests/ParserTests.swift": "old\n"})
-    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/dev", "HEAD"], check=True)
-    (repo / "Tests").mkdir()
-    (repo / "Tests" / "ParserTests.swift").write_text("red\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "feat: y"], check=True)
-    r = run(tmp_path, repo, _red("My Tests/ParserTests.swift"))
-    assert r.returncode == 1, r.stdout + r.stderr
-    r = run(tmp_path, repo, _red("see Tests/ParserTests.swift"))
-    assert r.returncode == 0, r.stdout + r.stderr
+@pytest.mark.parametrize("line", [
+    "- Other Tests/ParserTests.swift",   # the longer path is not tracked by git (Lead review of PR 614)
+    "Other Tests/ParserTests.swift",
+    "- My Tests/ParserTests.swift::testX",
+    "- see Tests/ParserTests.swift",     # reads the same as a folder with a space, so it does not count
+])
+def test_s507_a_longer_path_with_a_space_does_not_count(line):
+    ok, msg = _mod.check(_body(line), ["app/src/x.ts", "Tests/ParserTests.swift"])
+    assert not ok and "backticks" in msg, msg
+
+
+@pytest.mark.parametrize("line", [
+    "Tests/ParserTests.swift", "    Tests/ParserTests.swift", "1. Tests/ParserTests.swift", "- [x] Tests/ParserTests.swift",
+    "- see `Tests/ParserTests.swift`", "Test file: Tests/ParserTests.swift", "**Test:** Tests/ParserTests.swift",
+    "- a.py, Tests/ParserTests.swift", "FAILED Tests/ParserTests.swift::testX", "    FAILED Tests/ParserTests.swift",
+    "ERROR Tests/ParserTests.swift", "python3 -m pytest -q Tests/ParserTests.swift", "| Tests/ParserTests.swift |",
+])
+def test_s507_the_usual_ways_to_name_a_test_still_pass(line):
+    ok, msg = _mod.check(_body(line), ["app/src/x.ts", "Tests/ParserTests.swift"])
+    assert ok, msg
 
 
 @pytest.mark.parametrize("named", [
