@@ -21,7 +21,6 @@ done
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 
-# shortcut: the notes are read from the working tree, not from HEAD. Add `git show HEAD:<notes>` when a release is cut from a dirty tree.
 notes="docs/RELEASE_NOTES_$tag.md"
 [ -f "$notes" ] || refuse "$notes does not exist"
 version=$(head -1 "$notes" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
@@ -38,9 +37,25 @@ if [ -z "$repo" ]; then
 fi
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "cannot read owner/repo from origin ('$repo')"
 
+# story SQ-CI-005E: the approved repository, a clean checkout of what main on origin holds, and committed release files.
+approved=$(git show HEAD:.shipquick/release-repo 2>/dev/null | head -1) || approved=""
+[ -n "$approved" ] || refuse "commit .shipquick/release-repo with the one line owner/repo that releases may come from"
+[ "$repo" = "$approved" ] || refuse "$repo is not the approved repository ($approved)"
+origin_url=$(git remote get-url origin) || refuse "no origin remote"
+case "$origin_url" in
+  *github.com*) printf '%s\n' "$origin_url" | grep -qiE "github\.com[:/]$approved(\.git)?/?$" || refuse "origin is not the approved repository ($approved)" ;;
+esac
+dirty=$(git status --porcelain) || refuse "cannot read the checkout"
+[ -z "$dirty" ] || refuse "the checkout is not clean"
 sha=$(git rev-parse HEAD)
+main_sha=$(git ls-remote origin refs/heads/main | cut -f1) || refuse "cannot reach origin to read main"
+[ "$sha" = "$main_sha" ] || refuse "HEAD is not main on origin (${main_sha:-no main}); check out the current main"
+for f in "$notes" "docs/demos/$tag.md"; do
+  git cat-file -e "HEAD:$f" 2>/dev/null || refuse "$f is not committed"
+done
+git show "HEAD:$notes" | grep -q '^## Rollback' || refuse "$notes has no '## Rollback' section"
 # story SQ-CI-005B: only the push run of the trusted workflow on main proves this commit, never a check name alone.
-why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main --caller-file .github/workflows/shipquick-call.yml) || refuse "$why"
+why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main) || refuse "$why"
 
 if [ "$dry" -eq 1 ]; then
   echo "dry run: would tag $tag at $sha (gate success on main, notes say $tag, tag is new) and push the tag to origin"

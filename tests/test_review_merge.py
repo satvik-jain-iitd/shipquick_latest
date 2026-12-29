@@ -28,6 +28,12 @@ case "$1" in
         merge) echo "GH_TOKEN=$GH_TOKEN $*" >> "$STUB_DIR/merge.log"; exit 0 ;;
       esac ;;
   api) case "$*" in
+         *vnd.github.raw*/contents/*|*contents/*vnd.github.raw*)
+           case "$*" in
+             *shipquick-call.yml*) [ -f "$STUB_DIR/caller_b64" ] && { base64 -d <"$STUB_DIR/caller_b64"; exit 0; }; echo "HTTP 404" >&2; exit 1 ;;
+             *checks.yml*) printf 'on: workflow_call\njobs:\n  gate:\n    name: gate\n' ;;
+             *) printf 'on: push\njobs:\n  gate:\n    if: always()\n' ;;
+           esac; exit 0 ;;
          *actions/runs/*/jobs*)
            name=gate; child_caller && name="shipquick-checks / gate"
            [ -f "$STUB_DIR/jobs.ndjson" ] && { cat "$STUB_DIR/jobs.ndjson"; exit 0; }
@@ -37,7 +43,7 @@ case "$1" in
            [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }
            wf=ci; child_caller && wf=shipquick-call
            repo=$(echo "$*" | sed -n 's#.*repos/\\([^ ]*\\)/actions/runs.*#\\1#p')
-           jq -cn --arg repo "$repo" --arg p ".github/workflows/$wf.yml" --arg sha "$(jq -r .headRefOid "$STUB_DIR/pr.json")" '{id: 1, path: $p, head_sha: $sha, head_repository: {full_name: $repo}, event: "pull_request", pull_requests: [{number: 12}], run_number: 1, run_attempt: 1, status: "completed", conclusion: "success"}'; exit 0 ;;
+           jq -cn --arg repo "$repo" --arg p ".github/workflows/$wf.yml" --arg sha "$(jq -r .headRefOid "$STUB_DIR/pr.json")" --arg ref "$(jq -r .baseRefName "$STUB_DIR/pr.json")" '{id: 1, path: $p, head_sha: $sha, head_repository: {full_name: $repo}, event: "pull_request", pull_requests: [{number: 12, base: {ref: $ref, sha: "base1"}}], referenced_workflows: [{path: ("satvik-jain-iitd/shipquick_latest/.github/workflows/checks.yml@" + ("c" * 40)), sha: ("c" * 40)}], run_number: 1, run_attempt: 1, status: "completed", conclusion: "success"}'; exit 0 ;;
          *protection*) [ -f "$STUB_DIR/protection.json" ] && { jq -r ".required_linear_history.enabled" "$STUB_DIR/protection.json"; exit 0; }; exit 1 ;;
          *contents/CLAUDE.md*)
            case "$*" in *" -f "*|*" -F "*) echo "stub: -f/-F on a GET turns gh api into a POST, GitHub 404s" >&2; exit 1 ;; esac
@@ -72,7 +78,7 @@ class Log(str):
 
 def good():
     return {
-        "title": "feat(x): a story (#67)", "author": {"login": "klickbae8yt-star"}, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "baseRefName": "dev", "headRefOid": "abc123", "body": "## What\nSomething.\n\nCloses #67\n",
+        "title": "feat(x): a story (#67)", "author": {"login": "klickbae8yt-star"}, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "baseRefName": "dev", "baseRefOid": "base1", "headRefOid": "abc123", "body": "## What\nSomething.\n\nCloses #67\n",
         "reviews": [{"author": {"login": REVIEWER}, "state": "APPROVED", "commit": {"oid": "abc123"}, "body": "Verdict: approve\nNot checked: nothing\n"}],
         "statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS"}],
     }
@@ -854,7 +860,7 @@ def wf_run(run_id, event="pull_request", workflow=1, number=1, prs=(12,)):
     return {"id": run_id, "event": event, "workflow_id": workflow, "run_number": number, "head_sha": "abc123",
             "path": ".github/workflows/ci.yml" if workflow == 1 else ".github/workflows/other.yml",
             "head_repository": {"full_name": "o/r"}, "run_attempt": 1, "status": "completed", "conclusion": "success",
-            "pull_requests": [{"number": n} for n in prs]}
+            "pull_requests": [{"number": n, "base": {"ref": "dev", "sha": "base1"}} for n in prs]}
 
 
 def test_s496_a_manual_run_with_a_green_gate_cannot_replace_a_red_pr_result(env):
@@ -978,7 +984,7 @@ def test_sq005_the_kits_own_caller_template_on_the_base_does_not_block_its_merge
 
 
 def test_sq005_a_child_merge_reads_its_caller_run_and_gate_name(env):
-    caller = "jobs:\n  shipquick-checks:\n    uses: o/shipquick_latest/.github/workflows/checks.yml@abc\n"
+    caller = "jobs:\n  shipquick-checks:\n    uses: satvik-jain-iitd/shipquick_latest/.github/workflows/checks.yml@" + "c" * 40 + "\n"
     pr = good()
     pr["statusCheckRollup"] = [{"name": "shipquick-checks / gate", "status": "COMPLETED", "conclusion": "SUCCESS"}]
     r, _ = env(pr=pr, caller=caller)

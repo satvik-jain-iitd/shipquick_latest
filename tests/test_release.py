@@ -17,6 +17,9 @@ REPO = "satvik-jain-iitd/shipquick_latest"
 FAKE_GH = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_GH_LOG"
 case "$*" in
+  *"/contents/.github/workflows/shipquick-call.yml?"*) [ -f .github/workflows/shipquick-call.yml ] && { cat .github/workflows/shipquick-call.yml; exit 0; }; echo "HTTP 404" >&2; exit 1 ;;
+  *"/contents/.github/workflows/ci.yml?"*) printf 'on: push\\njobs:\\n  gate:\\n    if: always()\\n' ;;
+  *"/contents/.github/workflows/checks.yml?"*) printf 'on: workflow_call\\njobs:\\n  gate:\\n    name: gate\\n' ;;
   *"/check-runs"*) echo '{"check_runs":[{"id":9,"name":"gate","conclusion":"success"}]}' ;;   # any workflow can post one
   *"/jobs"*) jq -c '.jobs[]' "$FAKE_GH_JSON" ;;
   *"actions/runs?head_sha=$FAKE_GH_SHA&"*) jq -c --arg sha "$FAKE_GH_SHA" '.workflow_runs[] | .head_sha = $sha' "$FAKE_GH_JSON" ;;
@@ -51,14 +54,18 @@ def world(tmp_path):
     git(work, "config", "user.name", "Test")
     git(work, "remote", "add", "origin", str(origin))
     (work / "docs").mkdir()
-    (work / "docs" / f"RELEASE_NOTES_{TAG}.md").write_text(f"# ShipQuick {TAG} (10 Nov 2026)\n\nNotes.\n", encoding="utf-8")
+    (work / "docs" / f"RELEASE_NOTES_{TAG}.md").write_text(f"# ShipQuick {TAG} (10 Nov 2026)\n\nNotes.\n\n## Rollback\n\nPin the last tag.\n", encoding="utf-8")
+    (work / "docs" / "demos").mkdir()
+    (work / "docs" / "demos" / f"{TAG}.md").write_text("demo\n", encoding="utf-8")
+    (work / ".shipquick").mkdir()
+    (work / ".shipquick" / "release-repo").write_text(f"{REPO}\n", encoding="utf-8")
     (work / "app.txt").write_text("v1\n", encoding="utf-8")
     git(work, "add", ".")
     git(work, "commit", "-q", "-m", "feat: first")
     old = git(work, "rev-parse", "HEAD")
     (work / "app.txt").write_text("v2\n", encoding="utf-8")
     git(work, "commit", "-qam", "feat: second")
-    git(work, "push", "-q", "origin", "dev")
+    git(work, "push", "-q", "origin", "dev", "dev:main")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -81,6 +88,13 @@ def run(w, *args, sha=None, checks=None, repo=REPO):
     else:
         env.pop("RELEASE_REPO", None)
     return subprocess.run(["bash", str(RELEASE), *args], cwd=w["work"], capture_output=True, text=True, env=env)
+
+
+def commit_and_push(w):
+    git(w["work"], "add", "-A")
+    git(w["work"], "commit", "-qm", "chore: more")
+    git(w["work"], "push", "-q", "origin", "dev", "dev:main")
+    w["head"] = git(w["work"], "rev-parse", "HEAD")
 
 
 def no_tag_anywhere(w):
@@ -127,13 +141,15 @@ def test_s324_the_check_is_read_for_the_exact_head_sha_and_the_repo_comes_from_o
     r = run(world, TAG, "--dry-run", repo=None)
     assert r.returncode == 0, r.stderr
     assert f"repos/{REPO}/actions/runs?head_sha={world['head']}" in world["log"].read_text(encoding="utf-8")
-    assert log.read_text(encoding="utf-8").strip() == f"ls-remote --tags origin refs/tags/{TAG}"
+    assert f"ls-remote --tags origin refs/tags/{TAG}" in log.read_text(encoding="utf-8").splitlines()
 
 
 def test_s324_the_shipquick_checks_gate_name_also_counts(world):
     (world["work"] / ".github" / "workflows").mkdir(parents=True)
-    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text("    uses: o/shipquick_latest/.github/workflows/checks.yml@abc\n", encoding="utf-8")   # a child
-    world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml"), encoding="utf-8")
+    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text(f"    uses: {REPO}/.github/workflows/checks.yml@{'c' * 40}\n", encoding="utf-8")   # a child
+    commit_and_push(world)
+    used = [{"path": f"{REPO}/.github/workflows/checks.yml@{'c' * 40}", "sha": "c" * 40}]
+    world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml", referenced_workflows=used), encoding="utf-8")
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
 
@@ -170,7 +186,7 @@ def test_s324_a_tag_that_exists_only_on_origin_refuses(world):
 def test_s324_no_gate_check_on_head_refuses(world):
     world["checks"].write_text(check_runs(("ci", "completed", "success")), encoding="utf-8")
     r = run(world, TAG)
-    assert r.returncode == 1 and "needs exactly one job named gate" in r.stderr
+    assert r.returncode == 1 and "job gate is missing" in r.stderr
     no_tag_anywhere(world)
 
 
@@ -218,5 +234,41 @@ def test_sq005_a_pull_request_run_does_not_release(world):
 def test_sq005_the_kits_own_caller_template_does_not_block_its_release(world):
     (world["work"] / ".github" / "workflows").mkdir(parents=True)
     (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text((ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    commit_and_push(world)
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
+
+
+def refused_release(w, text, **kw):
+    r = run(w, TAG, **kw)
+    assert r.returncode == 1 and text in r.stderr, r.stderr
+    no_tag_anywhere(w)
+
+
+def test_sq005_a_dirty_checkout_does_not_release(world):
+    (world["work"] / "app.txt").write_text("changed\n", encoding="utf-8")
+    refused_release(world, "not clean")
+
+
+def test_sq005_a_commit_that_is_not_main_on_origin_does_not_release(world):
+    git(world["work"], "commit", "-q", "--allow-empty", "-m", "feat: not on main")
+    world["head"] = git(world["work"], "rev-parse", "HEAD")
+    refused_release(world, "main on origin")
+
+
+def test_sq005_another_repository_does_not_release(world):
+    refused_release(world, "approved", repo="someone/else")
+
+
+@pytest.mark.parametrize("path", [".shipquick/release-repo", f"docs/demos/{TAG}.md"])
+def test_sq005_a_missing_release_file_does_not_release(world, path):
+    git(world["work"], "rm", "-q", path)
+    commit_and_push(world)
+    refused_release(world, path)
+
+
+def test_sq005_notes_without_a_rollback_section_do_not_release(world):
+    notes = world["work"] / "docs" / f"RELEASE_NOTES_{TAG}.md"
+    notes.write_text(f"# ShipQuick {TAG}\n", encoding="utf-8")
+    commit_and_push(world)
+    refused_release(world, "Rollback")
