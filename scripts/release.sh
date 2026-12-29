@@ -18,6 +18,7 @@ for arg in "$@"; do
 done
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "give a version like vX.Y.Z (got '${tag:-nothing}')"
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)"
 
 # shortcut: the notes are read from the working tree, not from HEAD. Add `git show HEAD:<notes>` when a release is cut from a dirty tree.
@@ -38,15 +39,12 @@ fi
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "cannot read owner/repo from origin ('$repo')"
 
 sha=$(git rev-parse HEAD)
-runs=$(gh api "repos/$repo/commits/$sha/check-runs" --paginate) || refuse "cannot read the check runs of $sha on $repo"
-# The newest run named gate (or the ShipQuick child name) decides. "missing" when none ran on this sha.
-gate=$(printf '%s' "$runs" | jq -rs '[.[].check_runs[]? | select(.name == "gate" or .name == "shipquick-checks / gate")]
-  | sort_by(.id) | last | if . == null then "missing" else (.conclusion // .status) end')
-[ "$gate" != missing ] || refuse "no check named gate ran on $sha"
-[ "$gate" = success ] || refuse "the gate on $sha is $gate, not success"
+# story SQ-CI-005B: only the push run of the trusted workflow on main proves this commit, never a check name alone.
+child=""; [ -f .github/workflows/shipquick-call.yml ] && child=--child
+why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main $child) || refuse "$why"
 
 if [ "$dry" -eq 1 ]; then
-  echo "dry run: would tag $tag at $sha (gate success, notes say $tag, tag is new) and push the tag to origin"
+  echo "dry run: would tag $tag at $sha (gate success on main, notes say $tag, tag is new) and push the tag to origin"
   exit 0
 fi
 

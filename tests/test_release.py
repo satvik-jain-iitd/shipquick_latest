@@ -17,8 +17,10 @@ REPO = "satvik-jain-iitd/shipquick_latest"
 FAKE_GH = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_GH_LOG"
 case "$*" in
-  *"/commits/$FAKE_GH_SHA/check-runs"*) cat "$FAKE_GH_JSON" ;;
-  *"/check-runs"*) echo '{"check_runs":[]}' ;;
+  *"/check-runs"*) echo '{"check_runs":[{"id":9,"name":"gate","conclusion":"success"}]}' ;;   # any workflow can post one
+  *"/jobs"*) jq -c '.jobs[]' "$FAKE_GH_JSON" ;;
+  *"actions/runs?head_sha=$FAKE_GH_SHA&"*) jq -c --arg sha "$FAKE_GH_SHA" '.workflow_runs[] | .head_sha = $sha' "$FAKE_GH_JSON" ;;
+  *"actions/runs?"*) ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
 esac
 """
@@ -28,10 +30,15 @@ def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def check_runs(*runs):
-    return json.dumps({"total_count": len(runs), "check_runs": [
-        {"id": i + 1, "name": name, "status": status, "conclusion": conclusion}
-        for i, (name, status, conclusion) in enumerate(runs)]})
+def check_runs(*runs, **run):
+    """One push run of ci.yml on main, with the given jobs."""
+    jobs = [{"name": n, "status": s, "conclusion": c} for n, s, c in runs]
+    green = all(j["conclusion"] == "success" for j in jobs)
+    status = "completed" if all(j["status"] == "completed" for j in jobs) else "in_progress"
+    one = {"id": 1, "path": ".github/workflows/ci.yml", "head_repository": {"full_name": REPO}, "event": "push",
+           "head_branch": "main", "pull_requests": [], "run_number": 1, "run_attempt": 1, "status": status,
+           "conclusion": ("success" if green else "failure") if status == "completed" else None, **run}
+    return json.dumps({"workflow_runs": [one] if jobs else [], "jobs": jobs})
 
 
 @pytest.fixture
@@ -119,12 +126,14 @@ def test_s324_the_check_is_read_for_the_exact_head_sha_and_the_repo_comes_from_o
     git(world["work"], "remote", "set-url", "origin", "https://klickbae8yt-star@github.com/satvik-jain-iitd/shipquick_latest.git")
     r = run(world, TAG, "--dry-run", repo=None)
     assert r.returncode == 0, r.stderr
-    assert f"repos/{REPO}/commits/{world['head']}/check-runs" in world["log"].read_text(encoding="utf-8")
+    assert f"repos/{REPO}/actions/runs?head_sha={world['head']}" in world["log"].read_text(encoding="utf-8")
     assert log.read_text(encoding="utf-8").strip() == f"ls-remote --tags origin refs/tags/{TAG}"
 
 
 def test_s324_the_shipquick_checks_gate_name_also_counts(world):
-    world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success")), encoding="utf-8")
+    (world["work"] / ".github" / "workflows").mkdir(parents=True)
+    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text("name: x\n", encoding="utf-8")   # a child
+    world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml"), encoding="utf-8")
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
 
@@ -161,27 +170,27 @@ def test_s324_a_tag_that_exists_only_on_origin_refuses(world):
 def test_s324_no_gate_check_on_head_refuses(world):
     world["checks"].write_text(check_runs(("ci", "completed", "success")), encoding="utf-8")
     r = run(world, TAG)
-    assert r.returncode == 1 and "no check named gate" in r.stderr
+    assert r.returncode == 1 and "needs exactly one job named gate" in r.stderr
     no_tag_anywhere(world)
 
 
 def test_s324_a_failed_gate_refuses_and_says_its_result(world):
     world["checks"].write_text(check_runs(("gate", "completed", "failure")), encoding="utf-8")
     r = run(world, TAG)
-    assert r.returncode == 1 and "failure, not success" in r.stderr
+    assert r.returncode == 1 and "is failure, not success" in r.stderr
     no_tag_anywhere(world)
 
 
 def test_s324_a_gate_still_running_refuses(world):
     world["checks"].write_text(check_runs(("gate", "in_progress", None)), encoding="utf-8")
     r = run(world, TAG)
-    assert r.returncode == 1 and "in_progress, not success" in r.stderr
+    assert r.returncode == 1 and "is in_progress, not success" in r.stderr
     no_tag_anywhere(world)
 
 
 def test_s324_a_green_gate_on_an_older_commit_does_not_count_for_head(world):
     r = run(world, TAG, sha=world["old"])
-    assert r.returncode == 1 and "no check named gate" in r.stderr
+    assert r.returncode == 1 and "no ci.yml run" in r.stderr
     no_tag_anywhere(world)
 
 
@@ -189,3 +198,18 @@ def test_s324_a_version_that_is_not_vX_Y_Z_refuses_before_any_gh_call(world):
     r = run(world, "v1.2")
     assert r.returncode == 1 and "vX.Y.Z" in r.stderr
     assert world["log"].read_text(encoding="utf-8") == ""
+
+
+def test_sq005_a_green_gate_from_another_workflow_does_not_release(world):
+    checks = world["checks"].parent / "other.json"
+    checks.write_text(check_runs(("gate", "completed", "success"), path=".github/workflows/other.yml"), encoding="utf-8")
+    r = run(world, TAG, checks=checks)
+    assert r.returncode == 1 and "no ci.yml run" in r.stderr, r.stderr
+    no_tag_anywhere(world)
+
+
+def test_sq005_a_pull_request_run_does_not_release(world):
+    checks = world["checks"].parent / "pr.json"
+    checks.write_text(check_runs(("gate", "completed", "success"), event="pull_request"), encoding="utf-8")
+    assert run(world, TAG, checks=checks).returncode == 1
+    no_tag_anywhere(world)
