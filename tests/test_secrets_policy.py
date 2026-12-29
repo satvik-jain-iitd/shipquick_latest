@@ -137,3 +137,12 @@ def test_a_stale_or_broken_install_stops_the_push(repo, break_it):
         scan.unlink()
     out = blocked(repo)
     assert "check_secrets_install.sh" in out or break_it == "gone", out
+
+
+def test_a_hand_written_hook_under_core_hookspath_is_not_taken_for_pre_commits(repo):
+    hooks = repo.work.parent / "myhooks"
+    hooks.mkdir()
+    (hooks / "pre-push").write_text("#!/bin/sh\n# runs pre-commit sometimes\nexit 0\n")
+    repo.git("config", "core.hooksPath", str(hooks))
+    r = repo.script("check_secrets_install.sh", check=False)
+    assert r.returncode == 1 and not (hooks / "pre-push.legacy").exists(), r.stdout
