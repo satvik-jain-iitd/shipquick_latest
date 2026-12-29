@@ -2,6 +2,8 @@
 Real git in throwaway repos with a bare origin; gh is a fake on PATH that serves check runs for one sha."""
 import json
 import os
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -94,11 +96,31 @@ def test_s324_a_green_gate_on_head_tags_annotated_at_head_and_pushes_the_tag(wor
     assert f"refs/tags/{TAG}" in git(world["origin"], "show-ref")
 
 
+def offline_ls_remote(w):
+    """A `git` on PATH that answers `ls-remote origin` from the local bare repo, so a github.com origin needs no network
+    and no login. Every other git call is the real git, so `remote get-url origin` still says the github.com URL."""
+    log = w["bin"].parent / "ls-remote.log"
+    shim = w["bin"] / "git"
+    shim.write_text(f'''#!/usr/bin/env bash
+if [ "$1" = ls-remote ]; then
+  echo "$*" >> {shlex.quote(str(log))}
+  args=()
+  for a in "$@"; do [ "$a" = origin ] && a={shlex.quote(str(w["origin"]))}; args+=("$a"); done
+  set -- "${{args[@]}}"
+fi
+exec {shlex.quote(shutil.which("git"))} "$@"
+''', encoding="utf-8")
+    shim.chmod(0o755)
+    return log
+
+
 def test_s324_the_check_is_read_for_the_exact_head_sha_and_the_repo_comes_from_origin(world):
+    log = offline_ls_remote(world)
     git(world["work"], "remote", "set-url", "origin", "https://klickbae8yt-star@github.com/satvik-jain-iitd/shipquick_latest.git")
     r = run(world, TAG, "--dry-run", repo=None)
     assert r.returncode == 0, r.stderr
     assert f"repos/{REPO}/commits/{world['head']}/check-runs" in world["log"].read_text(encoding="utf-8")
+    assert log.read_text(encoding="utf-8").strip() == f"ls-remote --tags origin refs/tags/{TAG}"
 
 
 def test_s324_the_shipquick_checks_gate_name_also_counts(world):
