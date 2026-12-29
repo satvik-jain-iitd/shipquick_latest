@@ -198,6 +198,13 @@ check_ac_trace() {   # #544: every AC id of each linked story maps to a real tes
   report ac-trace "$rc"
 }
 check_secrets() {
+  # SQ-CI-008: inside a push, judge what the push adds, not origin/$BASE..HEAD (BASE plays no part here)
+  if [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+    printf '%s %s %s %s\n' "${PRE_COMMIT_LOCAL_BRANCH:-HEAD}" "$PRE_COMMIT_TO_REF" "${PRE_COMMIT_REMOTE_BRANCH:-?}" "$PRE_COMMIT_FROM_REF" \
+      | bash "$HERE/check_secrets_push.sh" "${PRE_COMMIT_REMOTE_NAME:-origin}" "${PRE_COMMIT_REMOTE_URL:-}"
+    report secrets $?; return
+  fi
+  echo "note secrets: a preflight by hand reads origin/$BASE..HEAD; a real push is judged on the refs it pushes"
   command -v gitleaks >/dev/null || { echo "skip secrets: gitleaks is not installed (brew install gitleaks)"; return 0; }
   # story #454: a push is judged on the commits it adds. History below origin/$BASE was already pushed; an old finding there is not this push's.
   local range=()
