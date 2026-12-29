@@ -98,9 +98,13 @@ def is_test_file(path: str) -> bool:
     return any(re.fullmatch(p, base) for p in TEST_NAMES)
 
 
-def named_in(section: str, path: str) -> bool:
-    """The full path stands in the section, with a boundary on both sides (`./` may come first)."""
-    return re.search(rf"(?<![\w/.-])(?:\./)?{re.escape(path)}(?![\w]|\.\w)", section) is not None
+def named_in(section: str, path: str, tracked=()) -> bool:
+    """The full path stands in the section, with a boundary on both sides (`./`, `../` or `/` may come first).
+    Story #507: `+ $ @ :` before it, or `-x` or `/` after it, make it part of a longer path. A space cannot be a
+    boundary rule, so a match that is the tail of a longer tracked file (`My Tests/x`) does not count either."""
+    longer = [f for f in tracked if f != path and f.endswith(path)]
+    pattern = rf"(?<![\w/.+$@:-])(?:(?:\.\.?/)+|/)?{re.escape(path)}(?![\w/]|[.-]\w)"
+    return any(not any(section[:m.end()].endswith(f) for f in longer) for m in re.finditer(pattern, section))
 
 
 def words(section: str) -> list:
@@ -108,7 +112,7 @@ def words(section: str) -> list:
     return [w.strip("./") for w in re.split(r"[\s`'\"<>()\[\],;]+", section) if w.strip("./")]
 
 
-def check(body, changed, base_branch="", head_branch=""):
+def check(body, changed, base_branch="", head_branch="", tracked=()):
     """Return (True, message) for a pass or an exemption, (False, reason) for a fail.
 
     Story #505 round three: a PR passes when one changed test file's full path stands in `## Red` (one is enough).
@@ -119,7 +123,7 @@ def check(body, changed, base_branch="", head_branch=""):
     section = red_section(body)
     if section is None:
         return False, f"the PR changes code but has no `## Red` section; {SHAPE}"
-    found = [f for f in changed if is_test_file(f) and named_in(section, f)]
+    found = [f for f in changed if is_test_file(f) and named_in(section, f, tracked)]
     if found:
         return True, f"tdd OK: {', '.join(found)}"
     test_like = [w.split("::")[0] for w in words(section) if is_test_file(w.split("::")[0])]
@@ -143,6 +147,11 @@ def changed_files(base, repo):
     return [line for line in out.stdout.splitlines() if line]
 
 
+def tracked_files(repo):
+    out = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, text=True, check=True)
+    return out.stdout.split("\0")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--body-file", required=True)
@@ -156,7 +165,8 @@ def main() -> int:
         return 1
     with open(args.body_file, encoding="utf-8") as f:
         body = f.read()
-    ok, msg = check(body, changed_files(args.base, args.repo), args.base_branch, args.head_branch)
+    ok, msg = check(body, changed_files(args.base, args.repo), args.base_branch, args.head_branch,
+                    tracked_files(args.repo))
     print(msg)
     return 0 if ok else 1
 
