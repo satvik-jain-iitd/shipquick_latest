@@ -567,6 +567,11 @@ case "$hs" in
     fi ;;
   error) echo "note: could not tell whether the git hooks are installed (hooks_state.py exit $hs_rc)" ;;
 esac
+# story SQ-CI-008B: pre-commit hands its hook one ref only; the push scan sits beside it and reads every ref
+if [ "$hs" != not-configured ] && [ "$hs" != off ]; then
+  if scan_out="$(cd "$child" && bash "$HERE/check_secrets_install.sh" 2>&1)"; then printf '%s\n' "$scan_out"
+  else echo "note: the push scan is not installed, so a push here will stop. $scan_out"; fi
+fi
 # the config must also ask for the commit-msg hook type, or `pre-commit install` leaves the subject guard out
 if [ "$hs" != not-configured ] && [ "$hs" != off ] && ! grep -qE '^default_install_hook_types:.*commit-msg' "$child/.pre-commit-config.yaml" 2>/dev/null; then
   echo "note: .pre-commit-config.yaml has no commit-msg hook type, so the commit subject guard will not run. Add this line at the top: default_install_hook_types: [pre-commit, commit-msg, pre-push, prepare-commit-msg]"
