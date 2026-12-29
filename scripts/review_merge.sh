@@ -178,6 +178,8 @@ gate_concl=$(jq -r --arg n "$gate_name" '
   | ((.conclusion // .state // "") | ascii_upcase)
 ' <<<"$json" | head -1)
 [ "$gate_concl" = SUCCESS ] || refuse "required check $gate_name is $gate_concl, not SUCCESS"
+# story SQ-CI-005C: any workflow can name a job `gate`, so the trusted run itself is read. caller_raw is from the BASE branch.
+why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$(field .headRefOid)" --event pull_request --pr "$pr" ${caller_raw:+--child}) || refuse "$why"
 
 # story #424: the `close-on-merge` flag is read as committed on the PR's base branch, never from this checkout; any error refuses.
 base_ref=$(field .baseRefName); cm_rc=0

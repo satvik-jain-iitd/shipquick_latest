@@ -27,9 +27,16 @@ case "$1" in
         merge) echo "GH_TOKEN=$GH_TOKEN $*" >> "$STUB_DIR/merge.log"; exit 0 ;;
       esac ;;
   api) case "$*" in
+         *actions/runs/*/jobs*)
+           name=gate; [ -f "$STUB_DIR/caller_b64" ] && name="shipquick-checks / gate"
+           [ -f "$STUB_DIR/jobs.ndjson" ] && { cat "$STUB_DIR/jobs.ndjson"; exit 0; }
+           echo "{\\"name\\":\\"$name\\",\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\"}"; exit 0 ;;
          *actions/runs*)
            [ -f "$STUB_DIR/runs_unreadable" ] && { echo "gh: rate limited" >&2; exit 1; }
-           [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }; exit 0 ;;
+           [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }
+           wf=ci; [ -f "$STUB_DIR/caller_b64" ] && wf=shipquick-call
+           repo=$(echo "$*" | sed -n 's#.*repos/\\([^ ]*\\)/actions/runs.*#\\1#p')
+           jq -cn --arg repo "$repo" --arg p ".github/workflows/$wf.yml" --arg sha "$(jq -r .headRefOid "$STUB_DIR/pr.json")" '{id: 1, path: $p, head_sha: $sha, head_repository: {full_name: $repo}, event: "pull_request", pull_requests: [{number: 12}], run_number: 1, run_attempt: 1, status: "completed", conclusion: "success"}'; exit 0 ;;
          *protection*) [ -f "$STUB_DIR/protection.json" ] && { jq -r ".required_linear_history.enabled" "$STUB_DIR/protection.json"; exit 0; }; exit 1 ;;
          *contents/CLAUDE.md*)
            case "$*" in *" -f "*|*" -F "*) echo "stub: -f/-F on a GET turns gh api into a POST, GitHub 404s" >&2; exit 1 ;; esac
@@ -844,6 +851,8 @@ def row(name, run, concl="SUCCESS", started="2026-11-13T10:00:00Z"):
 def wf_run(run_id, event="pull_request", workflow=1, number=1, prs=(12,)):
     """One workflow run of the head. `prs` are the numbers of the pull requests the run names (the tests merge PR 12)."""
     return {"id": run_id, "event": event, "workflow_id": workflow, "run_number": number, "head_sha": "abc123",
+            "path": ".github/workflows/ci.yml" if workflow == 1 else ".github/workflows/other.yml",
+            "head_repository": {"full_name": "o/r"}, "run_attempt": 1, "status": "completed", "conclusion": "success",
             "pull_requests": [{"number": n} for n in prs]}
 
 
@@ -948,3 +957,15 @@ def test_s496_a_newest_run_with_no_rows_yet_leaves_no_gate_and_refuses(env):
     pr["statusCheckRollup"] = [row("gate", 100)]
     runs = [wf_run(100, "pull_request", 1, 1), wf_run(102, "pull_request", 1, 3)]   # run 102 is queued: no rows yet
     refused(*env(pr=pr, runs=runs), "no required check")
+
+
+def test_sq005_a_green_gate_name_from_another_workflow_does_not_merge(env):
+    pr = good()
+    pr["statusCheckRollup"] = [row("gate", 100)]
+    refused(*env(pr=pr, runs=[wf_run(100, "pull_request", 2, 1)]), "no ci.yml run")
+
+
+def test_sq005_a_cancelled_newest_run_does_not_merge(env):
+    pr = good()
+    pr["statusCheckRollup"] = [row("gate", 100)]
+    refused(*env(pr=pr, runs=[wf_run(100) | {"conclusion": "cancelled"}]), "cancelled, not success")
