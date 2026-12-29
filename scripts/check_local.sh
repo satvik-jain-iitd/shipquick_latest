@@ -200,6 +200,12 @@ check_ac_trace() {   # #544: every AC id of each linked story maps to a real tes
 check_secrets() {
   # SQ-CI-008: inside a push, judge what the push adds, not origin/$BASE..HEAD (BASE plays no part here)
   if [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+    # story SQ-CI-008B: pre-commit passes the first ref only; without our pre-push hook the other refs go unread
+    local hooks; hooks=$(git rev-parse --git-path hooks)
+    if ! grep -qsF shipquick-push-scan "$hooks/pre-push.legacy"; then
+      echo "secrets: the push scan is not installed; run: bash $HERE/check_secrets_install.sh"; report secrets 1; return
+    fi
+    cmp -s "$HERE/check_secrets_push.sh" "$hooks/shipquick-push-scan.sh" || echo "note secrets: the installed push scan differs from this branch; to update: bash $HERE/check_secrets_install.sh"
     printf '%s %s %s %s\n' "${PRE_COMMIT_LOCAL_BRANCH:-HEAD}" "$PRE_COMMIT_TO_REF" "${PRE_COMMIT_REMOTE_BRANCH:-?}" "$PRE_COMMIT_FROM_REF" \
       | bash "$HERE/check_secrets_push.sh" "${PRE_COMMIT_REMOTE_NAME:-origin}" "${PRE_COMMIT_REMOTE_URL:-}"
     report secrets $?; return

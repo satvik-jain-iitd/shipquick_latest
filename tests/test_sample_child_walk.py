@@ -63,6 +63,7 @@ NAMED = {
 }
 CHECKS_YML = {
     "adoption": "a GitHub job; adopt.sh --check is walked, the job reads the GitHub settings",
+    "secret-scan": "a GitHub job; reads the PR's commits, the push scan is tested in test_secrets_push",
     "features": "a GitHub job; the feature wiring is in check_local features-wiring",
     "disable-comments": "a GitHub job; the local check is walked",
     "design-tokens": "a GitHub job; the local check is walked",

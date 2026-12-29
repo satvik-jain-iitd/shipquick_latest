@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scan exactly the commits a push adds, and fail closed (story SQ-CI-008A).
-# Usage: check_secrets_push.sh <remote name> [<push url>], with git's pre-push ref list on stdin.
+# Usage: check_secrets_push.sh <remote name> [<push url>] (or "-" in CI), with git's pre-push ref list on stdin.
 set -uo pipefail
 export GIT_NO_REPLACE_OBJECTS=1   # git push sends the real objects, so scan the real objects
 dest=${2:-${1:?usage: check_secrets_push.sh <remote> [<url>]}}
@@ -12,7 +12,9 @@ trap 'rm -rf "$tmp"' EXIT
 
 # What the destination already holds. git's own error text can carry the URL, so it is not shown.
 # If the list cannot be read, nothing is excluded: more is scanned, never less.
-if git ls-remote --heads --tags "$dest" >"$tmp/heads" 2>/dev/null; then
+if [ "$dest" = - ]; then
+  known=""   # CI: the server already holds the PR's commits, so only the base sha in the ref line is excluded
+elif git ls-remote --heads --tags "$dest" >"$tmp/heads" 2>/dev/null; then
   cut -f1 "$tmp/heads" >"$tmp/oids" || stop "cannot read the server's ref list"
   git cat-file --batch-check='%(objectname) %(objecttype)' <"$tmp/oids" >"$tmp/types" || stop "cannot check the server's refs"
   known=$(awk '$2 == "commit" || $2 == "tag" {printf " %s", $1}' "$tmp/types") || stop "cannot check the server's refs"

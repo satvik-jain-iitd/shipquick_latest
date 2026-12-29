@@ -37,7 +37,7 @@ class Repo:
         subprocess.run(["git", "init", "-q", "-b", "dev", str(self.work)], check=True, env=self.env)
         self.git("remote", "add", "origin", str(self.remote))
         (self.work / "scripts").mkdir()
-        for name in ("check_local.sh", "check_secrets_push.sh"):
+        for name in ("check_local.sh", "check_secrets_push.sh", "check_secrets_install.sh"):
             if (SCRIPTS / name).exists():
                 shutil.copy(SCRIPTS / name, self.work / "scripts" / name)
         (self.work / ".pre-commit-config.yaml").write_text(CONFIG)
@@ -65,12 +65,11 @@ class Repo:
 
     def install(self):
         subprocess.run(["pre-commit", "install", "-t", "pre-push"], cwd=self.work, check=True, capture_output=True, env=self.env)
-        # pre-commit runs `pre-push.legacy` with git's own arguments and ref list
-        if not (self.work / "scripts/check_secrets_push.sh").exists():
-            return
-        hook = self.work / ".git/hooks/pre-push.legacy"
-        hook.write_text('#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check_secrets_push.sh" "$@"\n')
-        hook.chmod(0o755)
+        if (self.work / "scripts/check_secrets_install.sh").exists():
+            self.script("check_secrets_install.sh")
+
+    def script(self, name, check=True):
+        return subprocess.run(["bash", f"scripts/{name}"], cwd=self.work, check=check, capture_output=True, text=True, env=self.env)
 
     def push(self, *args, **extra):
         r = subprocess.run(["git", "-C", str(self.work), "push", "origin", *args], capture_output=True, text=True,
@@ -339,3 +338,50 @@ def test_an_unreachable_server_does_not_print_the_url_password(repo):
                        cwd=repo.work, env=repo.env, capture_output=True, text=True,
                        input=f"a {repo.git('rev-parse', 'HEAD').stdout.strip()} refs/heads/feat/a {'0' * 40}\n")
     assert "hunter2pass" not in r.stdout + r.stderr, r.stdout + r.stderr
+
+
+def own_hook(repo, name, body):
+    hook = repo.work / ".git/hooks" / name
+    hook.write_text(f"#!/usr/bin/env bash\n{body}\n")
+    hook.chmod(0o755)
+
+
+def test_a_developers_own_pre_push_hook_is_kept_and_still_runs(repo):
+    own_hook(repo, "pre-push", "cat > seen-refs; echo mine-ran")
+    repo.branch("feat/a", "dev", ("a", None))
+    repo.install()
+    repo.script("check_secrets_install.sh")            # a second run changes nothing
+    code, out = repo.push("feat/a")
+    assert code == 0 and "mine-ran" in out, out
+    assert "refs/heads/feat/a" in (repo.work / "seen-refs").read_text()
+
+
+def test_the_installer_needs_pre_commit_first(repo):
+    r = repo.script("check_secrets_install.sh", check=False)
+    assert r.returncode == 1 and "pre-commit install" in r.stdout, r.stdout
+
+
+def test_a_reinstall_that_drops_the_scan_stops_the_push(repo):
+    repo.branch("feat/a", "dev", ("a", None))
+    repo.install()
+    subprocess.run(["pre-commit", "install", "-f", "-t", "pre-push"], cwd=repo.work, check=True, capture_output=True, env=repo.env)
+    code, out = repo.push("feat/a")
+    assert code != 0 and "check_secrets_install.sh" in out, out
+
+
+def test_the_pushed_branch_cannot_change_the_installed_scan(repo):
+    repo.branch("feat/a", "dev", leak())
+    repo.install()
+    (repo.work / "scripts/check_secrets_push.sh").write_text("exit 0\n")
+    repo.git("commit", "-q", "-am", "chore: weaken")
+    code, out = repo.push("feat/a")
+    assert code != 0 and not repo.on_remote("feat/a"), out
+
+
+def test_ci_mode_reads_the_commits_the_server_already_has(repo):
+    repo.branch("feat/a", "dev", leak())
+    repo.git("push", "-q", "origin", "feat/a")
+    head, base = (repo.git("rev-parse", r).stdout.strip() for r in ("feat/a", "dev"))
+    r = subprocess.run(["bash", "scripts/check_secrets_push.sh", "-"], cwd=repo.work, env=repo.env,
+                       capture_output=True, text=True, input=f"pr {head} refs/pull/1 {base}\n")
+    assert r.returncode == 1 and "leak.py" in r.stdout, r.stdout + r.stderr
