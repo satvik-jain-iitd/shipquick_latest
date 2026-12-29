@@ -110,7 +110,7 @@ def test_s324_the_check_is_read_for_the_exact_head_sha_and_the_repo_comes_from_o
 
 def test_s324_the_shipquick_checks_gate_name_also_counts(world):
     (world["work"] / ".github" / "workflows").mkdir(parents=True)
-    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text("name: x\n", encoding="utf-8")   # a child
+    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text("    uses: o/shipquick_latest/.github/workflows/checks.yml@abc\n", encoding="utf-8")   # a child
     world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml"), encoding="utf-8")
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
@@ -191,3 +191,10 @@ def test_sq005_a_pull_request_run_does_not_release(world):
     checks.write_text(check_runs(("gate", "completed", "success"), event="pull_request"), encoding="utf-8")
     assert run(world, TAG, checks=checks).returncode == 1
     no_tag_anywhere(world)
+
+
+def test_sq005_the_kits_own_caller_template_does_not_block_its_release(world):
+    (world["work"] / ".github" / "workflows").mkdir(parents=True)
+    (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text((ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    r = run(world, TAG, "--dry-run")
+    assert r.returncode == 0, r.stderr

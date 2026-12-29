@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Story SQ-CI-005A: is this commit green, by the trusted workflow run? One answer for review_merge.sh and release.sh.
 
-  check_gate_contract.py --repo o/r --sha <40 hex> --event pull_request --pr N [--child]
-  check_gate_contract.py --repo o/r --sha <40 hex> --event push --branch main [--child]
+  check_gate_contract.py --repo o/r --sha <40 hex> --event pull_request --pr N [--caller-file F]
+  check_gate_contract.py --repo o/r --sha <40 hex> --event push --branch main [--caller-file F]
 
 A check name proves nothing: any workflow can name a job `gate`. Trusted is the run of one workflow file (ci.yml, or a child's
 shipquick-call.yml), of this repo, for this commit and event. Its newest run and attempt must be success, every job done and
-not red, and the gate job there once and success. Anything missing or unreadable refuses. A child is named by the caller
-(--child), who reads that from the PR's base branch, never from the PR.
+not red, and the gate job there once and success. Anything missing or unreadable refuses. A child is known from its caller
+file, which the shell script reads from the base branch, never from the PR.
 """
 import argparse
 import json
+import os
+import re
 import subprocess
 import sys
 
@@ -19,6 +21,11 @@ FINE = {"success", "skipped", "neutral"}   # a change-map skip is fine; the gate
 
 class Refuse(Exception):
     pass
+
+
+def is_child(caller):
+    """A child calls the kit's checks.yml from another repository. The kit's own template (`uses: ./...`) does not."""
+    return bool(re.search(r"^\s*uses:\s*[^.\s#]\S*/\.github/workflows/checks\.yml@", caller, re.M))
 
 
 def verify(runs, jobs_of, *, repo, sha, event, pr=None, branch=None, child=False):
@@ -72,14 +79,18 @@ def main(argv=None):
     ap.add_argument("--event", required=True, choices=["pull_request", "push"])
     ap.add_argument("--pr", type=int)
     ap.add_argument("--branch")
-    ap.add_argument("--child", action="store_true")
+    ap.add_argument("--caller-file", help="shipquick-call.yml of the BASE revision; empty or missing means not a child")
     a = ap.parse_args(argv)
     try:
         if (a.pr if a.event == "pull_request" else a.branch) is None:
             raise Refuse("pull_request needs --pr, push needs --branch")
+        caller = ""
+        if a.caller_file and os.path.exists(a.caller_file):
+            with open(a.caller_file, encoding="utf-8") as f:
+                caller = f.read()
         runs = api_list(f"repos/{a.repo}/actions/runs?head_sha={a.sha}&per_page=100", "workflow_runs")
         run_id = verify(runs, lambda i, n: api_list(f"repos/{a.repo}/actions/runs/{i}/attempts/{n}/jobs?per_page=100", "jobs"),
-                        repo=a.repo, sha=a.sha, event=a.event, pr=a.pr, branch=a.branch, child=a.child)
+                        repo=a.repo, sha=a.sha, event=a.event, pr=a.pr, branch=a.branch, child=is_child(caller))
     except Refuse as e:
         print(e)
         return 1
