@@ -618,7 +618,7 @@ jobs:
           if-no-files-found: error
   secret-scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30   # a push reads the whole history, binaries included
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -631,15 +631,16 @@ jobs:
           tar -xzf gitleaks.tgz gitleaks
       - name: Scan for secrets (a PR reads its own commits, a push reads the whole history)
         env:
-          BASE: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT: ${{ github.event_name }}
         run: |
+          export PATH="$PWD:$PATH"
           if [ "$EVENT" = "pull_request" ]; then
             # A child with a long or forked history must not go red on an old commit it cannot rewrite.
-            printf 'pr %s refs/pull %s\n' "$HEAD_SHA" "$(git rev-parse "origin/$BASE")" | PATH="$PWD:$PATH" bash scripts/check_secrets_push.sh -
+            printf 'pr %s refs/pull %s\n' "$HEAD_SHA" "$BASE_SHA" | bash scripts/check_secrets_push.sh - "$BASE_SHA"
           else
-            ./gitleaks git --no-banner --no-color --redact --verbose .
+            bash scripts/check_secrets_push.sh --history "$GITHUB_SHA"
           fi
   dependency-review:
     # Needs the repo's Dependency graph. The graph is probed first: without it the job warns and passes instead of failing,

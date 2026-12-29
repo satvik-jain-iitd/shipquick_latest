@@ -382,6 +382,6 @@ def test_ci_mode_reads_the_commits_the_server_already_has(repo):
     repo.branch("feat/a", "dev", leak())
     repo.git("push", "-q", "origin", "feat/a")
     head, base = (repo.git("rev-parse", r).stdout.strip() for r in ("feat/a", "dev"))
-    r = subprocess.run(["bash", "scripts/check_secrets_push.sh", "-"], cwd=repo.work, env=repo.env,
+    r = subprocess.run(["bash", "scripts/check_secrets_push.sh", "-", base], cwd=repo.work, env=repo.env,
                        capture_output=True, text=True, input=f"pr {head} refs/pull/1 {base}\n")
     assert r.returncode == 1 and "leak.py" in r.stdout, r.stdout + r.stderr

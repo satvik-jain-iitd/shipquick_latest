@@ -47,12 +47,12 @@ def test_s08_dependabot_updates_github_actions_weekly():
 def test_s09_ci_has_a_secret_scan_job_that_checks_the_binary_checksum():
     assert "\n  secret-scan:\n" in CI
     section = CI.split("\n  secret-scan:\n", 1)[1].split("\n  test:", 1)[0]
-    assert "gitleaks git" in section and "sha256sum -c" in section and "fetch-depth: 0" in section
+    assert "check_secrets_push.sh" in section and "sha256sum -c" in section and "fetch-depth: 0" in section
 
 
 def test_s09_a_pr_scans_only_its_own_commits_a_push_scans_the_whole_history():
     section = CI.split("\n  secret-scan:\n", 1)[1].split("\n  test:", 1)[0]
-    assert "check_secrets_push.sh -" in section and 'rev-parse "origin/$BASE"' in section  # a long or forked history must not turn a child's PR red
+    assert 'check_secrets_push.sh - "$BASE_SHA"' in section and "check_secrets_push.sh --history" in section  # a long or forked history must not turn a child's PR red
     assert "pull_request" in section and "else" in section
 
 

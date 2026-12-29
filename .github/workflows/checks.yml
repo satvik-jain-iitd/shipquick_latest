@@ -605,7 +605,7 @@ jobs:
           export PATH="$PWD:$PATH"
           cd project
           git cat-file -e "$HEAD_SHA^{commit}" || git fetch -q origin "$HEAD_SHA"
-          printf 'pr %s refs/pull %s\n' "$HEAD_SHA" "$BASE_SHA" | bash ../.shipquick/scripts/check_secrets_push.sh -
+          printf 'pr %s refs/pull %s\n' "$HEAD_SHA" "$BASE_SHA" | bash ../.shipquick/scripts/check_secrets_push.sh - "$BASE_SHA"
   gate:
     name: gate
     runs-on: ubuntu-latest
