@@ -279,6 +279,7 @@ Do these in order, in the child repo. One step at a time.
 
 A bump PR once went red in CI on two things a local run could have caught: commit subjects over 72 characters, and empty Dev and Production links past milestone D1. The git hooks were configured but never installed in that repo, so the commit-msg guard never ran. `adopt.sh . --check` now checks what the child's CI will check, so run it **before every push of a bump branch**, and paste its output in the PR:
 - **Hooks.** The ShipQuick hooks are in `.pre-commit-config.yaml` and the git hooks folder is empty: it fails and prints `pre-commit install`. A normal `adopt.sh` run installs them itself (it writes only the hooks folder). Without `pre-commit` on the machine it prints the install line and `--check` keeps failing. The `pre-commit` feature off means nothing to install.
+- **Push secret scan.** `adopt.sh` also installs it (`scripts/check_secrets_install.sh`). Your own `pre-push` hook is kept and still runs. A push stops when the scan is not installed or `gitleaks` is missing; the message names the fix. Run the installer once in every older clone.
 - **Commit subjects.** Every non-merge commit since the base branch (`origin/<kit branch>`, else `origin/dev`, `origin/main`, `origin/master`) must have a subject of 72 characters or fewer. The line names the commit and its length. With no base branch the check is skipped.
 - **Environments.** `check_environments.sh` runs on the child's `CLAUDE.md` with the milestone in its caller, so empty or placeholder links fail here with the same words as CI.
 
