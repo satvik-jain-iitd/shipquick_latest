@@ -111,8 +111,8 @@ LEAD = re.compile(r"""(?:
 
 def named_in(section: str, path: str) -> bool:
     """The full path stands in the section with a true boundary on both sides (`./`, `../` or `/` may come first).
-    Story #507: `-x` or `/` after it make it part of a longer path; before it only LEAD may stand."""
-    pattern = rf"(?:(?:\.\.?/)+|/)?{re.escape(path)}(?![\w/]|[.-]\w)"
+    Story #507: `/`, `~`, `-x`, `+x` and the like after it make it a longer name (`#L42` is a line); before it only LEAD may stand."""
+    pattern = rf"(?:(?:\.\.?/)+|/)?{re.escape(path)}(?![\w/~]|[.+=@%$-]\w|#(?!L\d)\w)"
     return any(LEAD.search(section[section.rfind("\n", 0, m.start()) + 1:m.start()]) for m in re.finditer(pattern, section))
 
 

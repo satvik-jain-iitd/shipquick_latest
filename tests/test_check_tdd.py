@@ -502,3 +502,19 @@ def test_s507_a_relative_or_rooted_path_to_the_changed_test_passes(line):
 def test_s507_punctuation_around_the_path_still_passes(line):
     ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
     assert ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}+backup", "`{p}+backup`", "- {p}~", "- {p}~1", "- {p}@2x", "- {p}%20copy", "- {p}$old", "- {p}=old", "- {p}#backup",
+])
+def test_s507_a_longer_filename_by_suffix_does_not_count(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert not ok, msg
+
+
+@pytest.mark.parametrize("line", [
+    "- {p}#L42", "- {p}#L10-L20", "- {p}:42:7", "- {p}::TestA::test_b[x+1]", "- {p} + tests/test_other.py", "- {p}+", "- ({p})+",
+])
+def test_s507_line_references_selectors_and_punctuation_still_pass(line):
+    ok, msg = _mod.check(_body(line.format(p="tests/test_widget.py")), list(CODE))
+    assert ok, msg
