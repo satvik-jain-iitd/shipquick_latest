@@ -75,8 +75,11 @@ def world(tmp_path):
     checks.write_text(check_runs(("gate", "completed", "success")), encoding="utf-8")
     log = tmp_path / "gh.log"
     log.write_text("", encoding="utf-8")
-    return {"work": work, "origin": origin, "old": old, "bin": bin_dir, "checks": checks, "log": log,
+    git(work, "remote", "set-url", "origin", f"https://github.com/{REPO}.git")
+    w = {"work": work, "origin": origin, "old": old, "bin": bin_dir, "checks": checks, "log": log,
             "head": git(work, "rev-parse", "HEAD")}
+    w["ls_log"] = offline_origin(w)
+    return w
 
 
 def run(w, *args, sha=None, checks=None, repo=REPO):
@@ -93,7 +96,7 @@ def run(w, *args, sha=None, checks=None, repo=REPO):
 def commit_and_push(w):
     git(w["work"], "add", "-A")
     git(w["work"], "commit", "-qm", "chore: more")
-    git(w["work"], "push", "-q", "origin", "dev", "dev:main")
+    git(w["work"], "push", "-q", str(w["origin"]), "dev", "dev:main")
     w["head"] = git(w["work"], "rev-parse", "HEAD")
 
 
@@ -117,13 +120,13 @@ def test_s324_a_green_gate_on_head_tags_annotated_at_head_and_pushes_the_tag(wor
     assert f"refs/tags/{TAG}" in git(world["origin"], "show-ref")
 
 
-def offline_ls_remote(w):
+def offline_origin(w):
     """A `git` on PATH that answers `ls-remote origin` from the local bare repo, so a github.com origin needs no network
     and no login. Every other git call is the real git, so `remote get-url origin` still says the github.com URL."""
     log = w["bin"].parent / "ls-remote.log"
     shim = w["bin"] / "git"
     shim.write_text(f'''#!/usr/bin/env bash
-if [ "$1" = ls-remote ]; then
+if [ "$1" = ls-remote ] || [ "$1" = push ]; then
   echo "$*" >> {shlex.quote(str(log))}
   args=()
   for a in "$@"; do [ "$a" = origin ] && a={shlex.quote(str(w["origin"]))}; args+=("$a"); done
@@ -136,7 +139,7 @@ exec {shlex.quote(shutil.which("git"))} "$@"
 
 
 def test_s324_the_check_is_read_for_the_exact_head_sha_and_the_repo_comes_from_origin(world):
-    log = offline_ls_remote(world)
+    log = world["ls_log"]
     git(world["work"], "remote", "set-url", "origin", "https://klickbae8yt-star@github.com/satvik-jain-iitd/shipquick_latest.git")
     r = run(world, TAG, "--dry-run", repo=None)
     assert r.returncode == 0, r.stderr
@@ -177,7 +180,7 @@ def test_s324_a_tag_that_exists_locally_refuses(world):
 
 def test_s324_a_tag_that_exists_only_on_origin_refuses(world):
     git(world["work"], "tag", "-a", TAG, "-m", "old", world["old"])
-    git(world["work"], "push", "-q", "origin", TAG)
+    git(world["work"], "push", "-q", str(world["origin"]), TAG)
     git(world["work"], "tag", "-d", TAG)
     r = run(world, TAG)
     assert r.returncode == 1 and "already exists on origin" in r.stderr
@@ -256,10 +259,6 @@ def test_sq005_a_commit_that_is_not_main_on_origin_does_not_release(world):
     refused_release(world, "main on origin")
 
 
-def test_sq005_another_repository_does_not_release(world):
-    refused_release(world, "approved", repo="someone/else")
-
-
 @pytest.mark.parametrize("path", [".shipquick/release-repo", f"docs/demos/{TAG}.md"])
 def test_sq005_a_missing_release_file_does_not_release(world, path):
     git(world["work"], "rm", "-q", path)
@@ -272,3 +271,29 @@ def test_sq005_notes_without_a_rollback_section_do_not_release(world):
     notes.write_text(f"# ShipQuick {TAG}\n", encoding="utf-8")
     commit_and_push(world)
     refused_release(world, "Rollback")
+
+
+@pytest.mark.parametrize("url", ["https://github.com/someone/else.git", "/tmp/elsewhere.git", "https://github.com.evil.test/{REPO}.git",
+                                 "https://evil.test/github.com/{REPO}.git"])
+def test_sq005_a_fetch_url_that_is_not_the_approved_repository_does_not_release(world, url):
+    git(world["work"], "remote", "set-url", "origin", url.format(REPO=REPO))
+    refused_release(world, "approved", repo=None)
+
+
+@pytest.mark.parametrize("config", [["remote.origin.pushurl", "https://github.com/someone/else.git"],
+                                    ["url.https://github.com/someone/else.pushInsteadOf", f"https://github.com/{REPO}"],
+                                    ["url.https://github.com/someone/else.insteadOf", f"https://github.com/{REPO}"]])
+def test_sq005_a_push_or_rewrite_elsewhere_does_not_release(world, config):
+    git(world["work"], "config", *config)
+    refused_release(world, "approved", repo=None)
+
+
+def test_sq005_a_second_push_url_does_not_release(world):
+    for url in (f"https://github.com/{REPO}.git", "https://github.com/someone/else.git"):
+        git(world["work"], "config", "--add", "remote.origin.pushurl", url)
+    refused_release(world, "approved", repo=None)
+
+
+def test_sq005_the_environment_cannot_name_the_repository(world):
+    git(world["work"], "remote", "set-url", "origin", "https://github.com/someone/else.git")
+    refused_release(world, "approved", repo=REPO)

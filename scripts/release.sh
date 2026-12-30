@@ -27,24 +27,23 @@ version=$(head -1 "$notes" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || tru
 [ "$version" = "$tag" ] || refuse "the version line in $notes says '${version:-nothing}', not $tag"
 
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null && refuse "tag $tag already exists locally"
+# story SQ-CI-005E: the approved repository. What git would really fetch from and push to (after pushurl and any
+# insteadOf rewrite) must each be that one repository on github.com. Nothing in the environment names another.
+unset GH_HOST GH_REPO
+repo=$(git show HEAD:.shipquick/release-repo 2>/dev/null | head -1) || repo=""
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "commit .shipquick/release-repo with the one line owner/repo that releases may come from"
+want="^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)${repo//./\\.}(\.git)?/?$"
+for way in fetch push; do
+  flag=""
+  [ "$way" = push ] && flag=--push
+  urls=$(git remote get-url $flag --all origin) || refuse "no origin remote"
+  [ "$(printf '%s\n' "$urls" | wc -l | tr -d ' ')" = 1 ] && printf '%s\n' "$urls" | grep -qiE "$want" \
+    || refuse "the $way address of origin is not only the approved repository ($repo)"
+done
+
 remote_tag=$(git ls-remote --tags origin "refs/tags/$tag") || refuse "cannot reach origin to check tag $tag"
 [ -z "$remote_tag" ] || refuse "tag $tag already exists on origin"
 
-repo=${RELEASE_REPO:-}
-if [ -z "$repo" ]; then
-  url=$(git remote get-url origin) || refuse "no origin remote"
-  repo=$(printf '%s\n' "$url" | sed -E 's#^(https?://([^@/]+@)?github\.com/|git@github\.com:)##; s#\.git$##')
-fi
-[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "cannot read owner/repo from origin ('$repo')"
-
-# story SQ-CI-005E: the approved repository, a clean checkout of what main on origin holds, and committed release files.
-approved=$(git show HEAD:.shipquick/release-repo 2>/dev/null | head -1) || approved=""
-[ -n "$approved" ] || refuse "commit .shipquick/release-repo with the one line owner/repo that releases may come from"
-[ "$repo" = "$approved" ] || refuse "$repo is not the approved repository ($approved)"
-origin_url=$(git remote get-url origin) || refuse "no origin remote"
-case "$origin_url" in
-  *github.com*) printf '%s\n' "$origin_url" | grep -qiE "github\.com[:/]$approved(\.git)?/?$" || refuse "origin is not the approved repository ($approved)" ;;
-esac
 dirty=$(git status --porcelain) || refuse "cannot read the checkout"
 [ -z "$dirty" ] || refuse "the checkout is not clean"
 sha=$(git rev-parse HEAD)
