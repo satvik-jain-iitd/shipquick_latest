@@ -50,11 +50,13 @@ if [ -n "$policy" ]; then
   done
 fi
 # A policy that extends a file or an address would pull in text nobody reviewed, the working tree's too.
-python3 -c 'import sys, tomllib
+if [ -n "$policy" ] && git cat-file -e "$policy:.gitleaks.toml" 2>/dev/null; then
+  python3 -c 'import sys, tomllib
 def low(d): return {k.lower(): v for k, v in d.items()}
 extend = low(low(tomllib.load(open(sys.argv[1], "rb"))).get("extend", {}))
 sys.exit(1 if "path" in extend or "url" in extend else 0)' "$tmp/policy.toml" 2>/dev/null \
   || stop "the reviewed scan policy (.gitleaks.toml) is not readable, extends a file or an address, or python3 is older than 3.11"
+fi
 # --ignore-gitleaks-allow: a comment in the pushed file must not switch the rule off. The source is the git folder, so the
 # working tree's own ignore file is not read.
 scan=(--no-banner --no-color --redact --config "$tmp/policy.toml" --gitleaks-ignore-path "$tmp" --ignore-gitleaks-allow

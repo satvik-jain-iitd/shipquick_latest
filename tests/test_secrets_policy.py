@@ -1,6 +1,7 @@
 """Story SQ-CI-008D: the scan's policy comes from a reviewed revision. A pushed change cannot weaken its own scan."""
 import os
 import subprocess
+import sys
 
 from pathlib import Path
 
@@ -167,3 +168,14 @@ def test_a_reviewed_policy_cannot_pull_in_an_unreviewed_file(repo, config):
 @pytest.mark.parametrize("path", [".gitleaks.toml", ".gitleaksignore"])
 def test_the_scan_policy_files_are_protected_paths(path):
     assert path in (ROOT / "scripts/protected_paths.txt").read_text(encoding="utf-8").split("\n")
+
+
+def test_an_older_python_still_pushes_when_there_is_no_custom_policy(repo):
+    shim = repo.work.parent / "oldpy"
+    shim.mkdir()
+    (shim / "python3").write_text(f'#!/bin/sh\ncase "$*" in *tomllib*) exit 1 ;; esac\nexec {sys.executable} "$@"\n')
+    (shim / "python3").chmod(0o755)
+    repo.branch("feat/a", "dev", ("ok.txt", "fine\n"))
+    repo.install()
+    code, out = repo.push("feat/a", PATH=f"{shim}{os.pathsep}{os.environ['PATH']}")
+    assert code == 0, out
