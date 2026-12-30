@@ -385,3 +385,22 @@ def test_ci_mode_reads_the_commits_the_server_already_has(repo):
     r = subprocess.run(["bash", "scripts/check_secrets_push.sh", "-", base], cwd=repo.work, env=repo.env,
                        capture_output=True, text=True, input=f"pr {head} refs/pull/1 {base}\n")
     assert r.returncode == 1 and "leak.py" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("setting", ["color.ui", "color.diff"])
+def test_a_forced_git_colour_does_not_blind_the_scan(repo, setting):
+    repo.branch("feat/a", "dev", leak())
+    repo.git("config", setting, "always")
+    repo.install()
+    code, out = repo.push("feat/a")
+    assert code != 0 and not repo.on_remote("feat/a"), out
+
+
+def test_log_show_root_off_does_not_hide_a_first_commit(repo):
+    repo.git("checkout", "-q", "--orphan", "feat/orphan")
+    name, text = leak()
+    repo.commit(name, text)
+    repo.git("config", "log.showRoot", "false")
+    repo.install()
+    code, out = repo.push("feat/orphan")
+    assert code != 0 and not repo.on_remote("feat/orphan"), out

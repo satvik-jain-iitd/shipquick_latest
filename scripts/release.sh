@@ -32,7 +32,7 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null && refuse "tag $tag alread
 unset GH_HOST GH_REPO
 repo=$(git show HEAD:.shipquick/release-repo 2>/dev/null | head -1) || repo=""
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "commit .shipquick/release-repo with the one line owner/repo that releases may come from"
-want="^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)${repo//./\\.}(\.git)?/?$"
+want="^(https://([A-Za-z0-9._-]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)${repo//./\\.}(\.git)?/?$"
 for way in fetch push; do
   flag=""
   [ "$way" = push ] && flag=--push

@@ -240,3 +240,15 @@ def test_every_condition_of_the_real_workflows_is_known(wf):
         if cond not in ("", "always()"):
             assert gc.may_skip(cond, event="pull_request" if "train/" in cond else "push", base_ref="train/x",
                                area_on=lambda a: False, flag_on=lambda f: False), (job, cond)
+
+
+@pytest.mark.parametrize("line", ["  scan:   # note", '  "scan":', "  scan: {runs-on: x}"])
+def test_a_job_line_the_reader_cannot_take_refuses(line):
+    with pytest.raises(gc.Refuse, match="cannot read the job"):
+        gc.jobs_of_workflow(f"on: push\njobs:\n  build:\n    runs-on: x\n{line}\n    runs-on: x\n")
+
+
+@pytest.mark.parametrize("cond", [f"{gc.PR} || always() && {gc.MAIN}", f"{gc.HEAVY} || always()"])
+def test_a_condition_with_or_never_allows_a_skip(cond):
+    base = "train/x" if cond.startswith(gc.HEAVY) else "dev"
+    assert not gc.may_skip(cond, event="pull_request", base_ref=base, area_on=lambda a: True, flag_on=lambda f: True)

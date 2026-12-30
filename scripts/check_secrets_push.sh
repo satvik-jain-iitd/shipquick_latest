@@ -74,7 +74,8 @@ scan_range() {   # scan_range <label> <revision arguments for git log>
   merges=--diff-merges=remerge
   [ -s "$tmp/octopus" ] && merges=--diff-merges=separate   # remerge shows nothing for a merge of 3 or more
   # --text and the two --no flags: a .gitattributes or diff setting must not hide a file from the scan.
-  opts="--text --no-textconv --no-ext-diff $merges $range"
+  # --no-color and --root: a developer's colour or log.showRoot setting must not empty the patch.
+  opts="--no-color --root --text --no-textconv --no-ext-diff $merges $range"
   # The commits that carry file content, read from the same patch, in the same folder, as the scanner reads. It must report
   # the same number, or it did not read them all.
   git -C "$gitdir" log -p -U0 $opts >"$tmp/patch" || stop "git cannot read the new commits of $label"

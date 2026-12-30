@@ -274,7 +274,8 @@ def test_sq005_notes_without_a_rollback_section_do_not_release(world):
 
 
 @pytest.mark.parametrize("url", ["https://github.com/someone/else.git", "/tmp/elsewhere.git", "https://github.com.evil.test/{REPO}.git",
-                                 "https://evil.test/github.com/{REPO}.git"])
+                                 "https://evil.test/github.com/{REPO}.git",
+                                 "https://127.0.0.1:7#@github.com/{REPO}.git", "https://127.0.0.1:7?@github.com/{REPO}.git"])
 def test_sq005_a_fetch_url_that_is_not_the_approved_repository_does_not_release(world, url):
     git(world["work"], "remote", "set-url", "origin", url.format(REPO=REPO))
     refused_release(world, "approved", repo=None)

@@ -37,7 +37,12 @@ def caller_pin(caller):
 
 def jobs_of_workflow(text):
     """[(job name, its `if:` condition or "")] of a workflow."""
-    parts = re.split(r"^  ([A-Za-z_][\w-]*):[ \t]*\n", text.split("\njobs:\n", 1)[1], flags=re.M)
+    body = re.split(r"^(?=[^ #\n])", text.split("\njobs:\n", 1)[1], maxsplit=1, flags=re.M)[0]   # up to the next top key
+    parts = re.split(r"^  ([A-Za-z_][\w-]*):[ \t]*\n", body, flags=re.M)
+    # a job written any other way would drop out without a word, and nobody would ask for it
+    lines = re.findall(r"^  [^ #\n].*$", body, re.M)
+    if not lines or len(lines) != len(parts) // 2:
+        raise Refuse("cannot read the job lines of the workflow: write each job as two spaces, its name and a colon")
     out = []
     for job_id, block in zip(parts[1::2], parts[2::2]):
         name = re.search(r"^    name:\s*(.+?)\s*$", block, re.M)
@@ -57,6 +62,8 @@ AREA = r"needs\.ui-changes\.outputs\.(\w+) != 'false'"
 
 def may_skip(cond, *, event, base_ref, area_on, flag_on):
     """True only when one term of a known `a && b` condition is false here. A term nobody knows never allows a skip."""
+    if "||" in cond.removeprefix(HEAVY):   # an `or` can make a false term not matter
+        return False
     if cond.startswith(HEAVY):
         if event == "pull_request" and str(base_ref).startswith("train/"):
             return True
