@@ -14,6 +14,7 @@ REVIEWER = "satvik-jain-iitd"
 STUB = """#!/usr/bin/env bash
 # the protection call always carries --jq in the script: the stub applies the same filter
 echo "$*" >> "$STUB_DIR/calls.log"
+child_caller() { [ -f "$STUB_DIR/caller_b64" ] && base64 -d <"$STUB_DIR/caller_b64" | grep -qE 'uses: [^.#].*/\.github/workflows/checks\.yml@'; }
 case "$1" in
   auth) [ "$2" = token ] && { echo "tok-$4"; exit 0; } ;;
   repo) case "$*" in *defaultBranchRef*) echo '{"defaultBranchRef":{"name":"main"}}' ;; *) echo "o/r" ;; esac; exit 0 ;;
@@ -27,9 +28,22 @@ case "$1" in
         merge) echo "GH_TOKEN=$GH_TOKEN $*" >> "$STUB_DIR/merge.log"; exit 0 ;;
       esac ;;
   api) case "$*" in
+         *vnd.github.raw*/contents/*|*contents/*vnd.github.raw*)
+           case "$*" in
+             *shipquick-call.yml*) [ -f "$STUB_DIR/caller_b64" ] && { base64 -d <"$STUB_DIR/caller_b64"; exit 0; }; echo "HTTP 404" >&2; exit 1 ;;
+             *checks.yml*) printf 'on: workflow_call\njobs:\n  gate:\n    name: gate\n' ;;
+             *) printf 'on: push\njobs:\n  gate:\n    if: always()\n' ;;
+           esac; exit 0 ;;
+         *actions/runs/*/jobs*)
+           name=gate; child_caller && name="shipquick-checks / gate"
+           [ -f "$STUB_DIR/jobs.ndjson" ] && { cat "$STUB_DIR/jobs.ndjson"; exit 0; }
+           echo "{\\"name\\":\\"$name\\",\\"status\\":\\"completed\\",\\"conclusion\\":\\"success\\"}"; exit 0 ;;
          *actions/runs*)
            [ -f "$STUB_DIR/runs_unreadable" ] && { echo "gh: rate limited" >&2; exit 1; }
-           [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }; exit 0 ;;
+           [ -f "$STUB_DIR/runs.ndjson" ] && { cat "$STUB_DIR/runs.ndjson"; exit 0; }
+           wf=ci; child_caller && wf=shipquick-call
+           repo=$(echo "$*" | sed -n 's#.*repos/\\([^ ]*\\)/actions/runs.*#\\1#p')
+           jq -cn --arg repo "$repo" --arg p ".github/workflows/$wf.yml" --arg sha "$(jq -r .headRefOid "$STUB_DIR/pr.json")" --arg ref "$(jq -r .baseRefName "$STUB_DIR/pr.json")" '{id: 1, path: $p, head_sha: $sha, head_repository: {full_name: $repo}, event: "pull_request", pull_requests: [{number: 12, base: {ref: $ref, sha: "base1"}}], referenced_workflows: [{path: ("satvik-jain-iitd/shipquick_latest/.github/workflows/checks.yml@" + ("c" * 40)), sha: ("c" * 40)}], run_number: 1, run_attempt: 1, status: "completed", conclusion: "success"}'; exit 0 ;;
          *protection*) [ -f "$STUB_DIR/protection.json" ] && { jq -r ".required_linear_history.enabled" "$STUB_DIR/protection.json"; exit 0; }; exit 1 ;;
          *contents/CLAUDE.md*)
            case "$*" in *" -f "*|*" -F "*) echo "stub: -f/-F on a GET turns gh api into a POST, GitHub 404s" >&2; exit 1 ;; esac
@@ -64,7 +78,7 @@ class Log(str):
 
 def good():
     return {
-        "title": "feat(x): a story (#67)", "author": {"login": "klickbae8yt-star"}, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "baseRefName": "dev", "headRefOid": "abc123", "body": "## What\nSomething.\n\nCloses #67\n",
+        "title": "feat(x): a story (#67)", "author": {"login": "klickbae8yt-star"}, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "baseRefName": "dev", "baseRefOid": "base1", "headRefOid": "abc123", "body": "## What\nSomething.\n\nCloses #67\n",
         "reviews": [{"author": {"login": REVIEWER}, "state": "APPROVED", "commit": {"oid": "abc123"}, "body": "Verdict: approve\nNot checked: nothing\n"}],
         "statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "gate", "status": "COMPLETED", "conclusion": "SUCCESS"}],
     }
@@ -844,7 +858,9 @@ def row(name, run, concl="SUCCESS", started="2026-11-13T10:00:00Z"):
 def wf_run(run_id, event="pull_request", workflow=1, number=1, prs=(12,)):
     """One workflow run of the head. `prs` are the numbers of the pull requests the run names (the tests merge PR 12)."""
     return {"id": run_id, "event": event, "workflow_id": workflow, "run_number": number, "head_sha": "abc123",
-            "pull_requests": [{"number": n} for n in prs]}
+            "path": ".github/workflows/ci.yml" if workflow == 1 else ".github/workflows/other.yml",
+            "head_repository": {"full_name": "o/r"}, "run_attempt": 1, "status": "completed", "conclusion": "success",
+            "pull_requests": [{"number": n, "base": {"ref": "dev", "sha": "base1"}} for n in prs]}
 
 
 def test_s496_a_manual_run_with_a_green_gate_cannot_replace_a_red_pr_result(env):
@@ -948,3 +964,28 @@ def test_s496_a_newest_run_with_no_rows_yet_leaves_no_gate_and_refuses(env):
     pr["statusCheckRollup"] = [row("gate", 100)]
     runs = [wf_run(100, "pull_request", 1, 1), wf_run(102, "pull_request", 1, 3)]   # run 102 is queued: no rows yet
     refused(*env(pr=pr, runs=runs), "no required check")
+
+
+def test_sq005_a_green_gate_name_from_another_workflow_does_not_merge(env):
+    pr = good()
+    pr["statusCheckRollup"] = [row("gate", 100)]
+    refused(*env(pr=pr, runs=[wf_run(100, "pull_request", 2, 1)]), "no ci.yml run")
+
+
+def test_sq005_a_cancelled_newest_run_does_not_merge(env):
+    pr = good()
+    pr["statusCheckRollup"] = [row("gate", 100)]
+    refused(*env(pr=pr, runs=[wf_run(100) | {"conclusion": "cancelled"}]), "cancelled, not success")
+
+
+def test_sq005_the_kits_own_caller_template_on_the_base_does_not_block_its_merge(env):
+    refused_out = env(caller=(ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"))
+    assert refused_out[0].returncode == 0, refused_out[0].stderr
+
+
+def test_sq005_a_child_merge_reads_its_caller_run_and_gate_name(env):
+    caller = "jobs:\n  shipquick-checks:\n    uses: satvik-jain-iitd/shipquick_latest/.github/workflows/checks.yml@" + "c" * 40 + "\n"
+    pr = good()
+    pr["statusCheckRollup"] = [{"name": "shipquick-checks / gate", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+    r, _ = env(pr=pr, caller=caller)
+    assert r.returncode == 0, r.stderr

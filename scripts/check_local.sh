@@ -198,6 +198,22 @@ check_ac_trace() {   # #544: every AC id of each linked story maps to a real tes
   report ac-trace "$rc"
 }
 check_secrets() {
+  # SQ-CI-008: inside a push, judge what the push adds, not origin/$BASE..HEAD (BASE plays no part here)
+  if [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+    # story SQ-CI-008B: pre-commit passes the first ref only; without our pre-push hook the other refs go unread
+    local hooks; hooks=$(git rev-parse --git-path hooks)
+    local have want
+    have=$(sed -n 's/^# scan-version: //p' "$hooks/shipquick-push-scan.sh" 2>/dev/null)
+    want=$(sed -n 's/^# scan-version: //p' "$HERE/check_secrets_push.sh")
+    # pre-commit skips a legacy hook that is not executable; an older installed copy lacks checks this branch expects
+    if ! grep -qsF shipquick-push-scan "$hooks/pre-push.legacy" || [ ! -x "$hooks/pre-push.legacy" ] || [ "${have:-0}" -lt "${want:-1}" ]; then
+      echo "secrets: the push scan is missing or old; run: bash $HERE/check_secrets_install.sh"; report secrets 1; return
+    fi
+    printf '%s %s %s %s\n' "${PRE_COMMIT_LOCAL_BRANCH:-HEAD}" "$PRE_COMMIT_TO_REF" "${PRE_COMMIT_REMOTE_BRANCH:-?}" "$PRE_COMMIT_FROM_REF" \
+      | bash "$HERE/check_secrets_push.sh" "${PRE_COMMIT_REMOTE_NAME:-origin}" "${PRE_COMMIT_REMOTE_URL:-}"
+    report secrets $?; return
+  fi
+  echo "note secrets: a preflight by hand reads origin/$BASE..HEAD; a real push is judged on the refs it pushes"
   command -v gitleaks >/dev/null || { echo "skip secrets: gitleaks is not installed (brew install gitleaks)"; return 0; }
   # story #454: a push is judged on the commits it adds. History below origin/$BASE was already pushed; an old finding there is not this push's.
   local range=()

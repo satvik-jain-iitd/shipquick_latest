@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Story #422 (F5, epic #86): every job in checks.yml except `features`, `adoption` and `gate` is wired to exactly one feature
+"""Story #422 (F5, epic #86): every job in checks.yml except `features`, `adoption`, `gate` and `secret-scan` is wired to exactly one feature
 flag (read in its `if:` from the `features` job's output), and the `gate` waits for all of them and fails only on a failed or
 cancelled job, never on a skipped one. A job added with no flag fails this check, named. Text only (CI has no PyYAML).
 
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-UNFLAGGED = {"features", "adoption", "gate"}
+UNFLAGGED = {"features", "adoption", "gate", "secret-scan"}   # SQ-CI-008C: a security scan has no switch
 OWN_FLAG = {"freeze-on-main": "freeze"}   # a job reads the flag named like itself; list the exceptions here, so a swapped flag is caught
 FLAG = re.compile(r"fromJSON\(needs\.features\.outputs\.flags\)\['([^']+)'\]")
 
