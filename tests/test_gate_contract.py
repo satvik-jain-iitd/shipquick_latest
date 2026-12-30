@@ -22,7 +22,13 @@ jobs:
       matrix:
         python-version: ["3.12"]
   ui:
-    if: needs.changes.outputs.ui == 'true'
+    if: ${{ !(github.event_name == 'pull_request' && startsWith(github.base_ref, 'train/')) && needs.ui-changes.outputs.ios != 'false' }}
+  roles:
+    if: github.event_name == 'pull_request'
+  uat:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+  odd:
+    if: env.SKIP_ME != '1'
   gate:
     name: ${{ 'gate' }}
     if: always()
@@ -34,7 +40,7 @@ jobs:
   features:
     if: github.event_name == 'pull_request'
   story:
-    if: fromJSON(needs.features.outputs.flags)['story']
+    if: github.event_name == 'pull_request' && needs.features.result == 'success' && fromJSON(needs.features.outputs.flags)['story']
   secret-scan:
     if: github.event_name == 'pull_request'
   gate:
@@ -54,13 +60,18 @@ def job(name, conclusion="success", status="completed"):
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-GREEN = [job("secret-scan"), job("test (3.12)"), job("ui", "skipped"), job("gate")]
-CHILD_GREEN = [job("shipquick-checks / " + n, "skipped" if n == "story" else "success")
+GREEN = [job("secret-scan"), job("test (3.12)"), job("ui", "skipped"), job("roles"), job("uat", "skipped"), job("odd"), job("gate")]
+CHILD_GREEN = [job("shipquick-checks / " + n)
                for n in ("adoption", "features", "story", "secret-scan", "gate")]
 
 
+MAP = (ROOT / "scripts/change_map.json").read_text(encoding="utf-8")
+FLAGS = ".shipquick/features.json"
+STORY_OFF = '{"features": {"story": {"on": false}}}'
+
+
 def files(extra=()):
-    return {(REPO, CI, BASE): FRAMEWORK, (REPO, CI, SHA): FRAMEWORK, **dict(extra)}
+    return {(REPO, "scripts/change_map.json", BASE): MAP, (REPO, "scripts/change_map.json", SHA): MAP, (REPO, CI, BASE): FRAMEWORK, (REPO, CI, SHA): FRAMEWORK, **dict(extra)}
 
 
 def child_files(**kw):
@@ -73,10 +84,11 @@ def child_run(**kw):
     return run(**{"path": CALL, "referenced_workflows": ref, **kw})
 
 
-def verify(runs, jobs=GREEN, src=None, **kw):
+def verify(runs, jobs=GREEN, src=None, changed=("docs/x.md",), **kw):
     src = files() if src is None else src
     want = {"repo": REPO, "sha": SHA, "event": "pull_request", "pr": 7, "base_ref": "dev", "base_sha": BASE, **kw}
-    return gc.verify(runs, lambda i, n: list(jobs), lambda repo, path, ref: src.get((repo, path, ref)), **want)
+    return gc.verify(runs, lambda i, n: list(jobs), lambda repo, path, ref: src.get((repo, path, ref)),
+                     changed=lambda: list(changed), **want)
 
 
 def refused(match, *args, **kw):
@@ -126,6 +138,44 @@ def test_only_a_conditional_job_may_skip_and_nothing_is_neutral(name, conclusion
     refused(name.split()[0], [run()], swap(GREEN, name, job(name, conclusion)))
 
 
+def test_a_skipped_required_pr_check_refuses():
+    refused("roles is skipped", [run()], swap(GREEN, "roles", job("roles", "skipped")))
+
+
+def test_a_condition_the_contract_does_not_know_must_run():
+    refused("odd is skipped", [run()], swap(GREEN, "odd", job("odd", "skipped")))
+
+
+def test_a_main_only_job_must_run_on_a_pr_into_main():
+    refused("uat is skipped", [run(pull_requests=[{"number": 7, "base": {"ref": "main", "sha": BASE}}])], base_ref="main")
+
+
+@pytest.mark.parametrize("path", ["ui/ios/A.swift", "design/tokens.json", "nobody/names.this", "scripts/change_map.json"])
+def test_a_phone_job_must_run_when_the_change_map_turns_its_area_on(path):
+    refused("ui is skipped", [run()], changed=[path])
+
+
+def test_an_unreadable_change_map_means_every_area_runs():
+    src = files()
+    del src[(REPO, "scripts/change_map.json", BASE)]
+    refused("ui is skipped", [run()], src=src)
+
+
+def test_a_child_job_whose_feature_is_on_cannot_skip():
+    n = "shipquick-checks / story"
+    refused("story is skipped", [child_run()], swap(CHILD_GREEN, n, job(n, "skipped")), child_files())
+
+
+def test_a_child_job_whose_feature_is_off_on_the_base_may_skip():
+    n = "shipquick-checks / story"
+    assert verify([child_run()], swap(CHILD_GREEN, n, job(n, "skipped")), child_files() | {(REPO, FLAGS, BASE): STORY_OFF}) == 1
+
+
+def test_a_pr_that_turns_a_feature_off_in_its_own_head_gains_nothing():
+    n = "shipquick-checks / story"
+    refused("story is skipped", [child_run()], swap(CHILD_GREEN, n, job(n, "skipped")), child_files() | {(REPO, FLAGS, SHA): STORY_OFF})
+
+
 def test_a_pr_that_changes_the_workflow_cannot_set_its_own_rules():
     refused("changes", [run()], src=files([((REPO, CI, SHA), FRAMEWORK.replace("  secret-scan:\n", "  nothing:\n"))]))
 
@@ -173,7 +223,7 @@ def test_the_kits_own_caller_template_does_not_make_it_a_child():
 @pytest.mark.parametrize("wf", ["ci.yml", "checks.yml"])
 def test_the_real_workflows_parse_with_their_mandatory_jobs(wf):
     jobs = dict(gc.jobs_of_workflow((ROOT / ".github/workflows" / wf).read_text(encoding="utf-8")))
-    assert jobs["secret-scan"] is (wf == "checks.yml") and "gate" in jobs
+    assert jobs["secret-scan"] == (gc.PR if wf == "checks.yml" else "") and "gate" in jobs
 
 
 def test_an_unreadable_api_refuses(monkeypatch):
@@ -181,3 +231,12 @@ def test_an_unreadable_api_refuses(monkeypatch):
         returncode, stdout, stderr = 1, "", "rate limited"
     monkeypatch.setattr(gc.subprocess, "run", lambda *a, **k: R())
     assert gc.main(["--repo", REPO, "--sha", SHA, "--event", "pull_request", "--pr", "7", "--base-ref", "dev", "--base-sha", BASE]) == 1
+
+
+@pytest.mark.parametrize("wf", ["ci.yml", "checks.yml"])
+def test_every_condition_of_the_real_workflows_is_known(wf):
+    """With everything off (a push, no area, no feature) each conditional job may skip, so no real condition is unknown."""
+    for job, cond in gc.jobs_of_workflow((ROOT / ".github/workflows" / wf).read_text(encoding="utf-8")):
+        if cond not in ("", "always()"):
+            assert gc.may_skip(cond, event="pull_request" if "train/" in cond else "push", base_ref="train/x",
+                               area_on=lambda a: False, flag_on=lambda f: False), (job, cond)

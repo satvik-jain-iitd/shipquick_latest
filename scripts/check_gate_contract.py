@@ -6,18 +6,23 @@
 
 A check name proves nothing: any workflow can name a job `gate`. Trusted is the run of one workflow file (ci.yml, or a child's
 shipquick-call.yml with its pinned checks.yml), of this repo, commit, event and base. Every job that workflow declares must be
-there; a job without a condition, and the tests and the secret scan, must be success; only a conditional job may skip. The
-rules come from the base revision: a pull request that changes the workflow cannot prove itself. Anything missing or
-unreadable refuses.
+there and success. It may skip only when a known condition says so for this event, base, change map and feature file; an
+`if:` alone allows nothing, and an unknown condition means the job must run. The rules come from the base revision: a pull
+request that changes the workflow cannot prove itself. Anything missing or unreadable refuses.
 """
 import argparse
 import json
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_map   # noqa: E402  (the kit's own reader, beside this file)
+import features     # noqa: E402
 
 KIT = "satvik-jain-iitd/shipquick_latest"   # the only repository a child may call for its checks
-EXTRA_REQUIRED = {"test", "features", "secret-scan"}   # carry an `if:`, and still may never be skipped
 
 
 class Refuse(Exception):
@@ -31,23 +36,93 @@ def caller_pin(caller):
 
 
 def jobs_of_workflow(text):
-    """[(job name, may_skip)] of a workflow. A job may skip only when it has an `if:` other than always()."""
+    """[(job name, its `if:` condition or "")] of a workflow."""
     parts = re.split(r"^  ([A-Za-z_][\w-]*):[ \t]*\n", text.split("\njobs:\n", 1)[1], flags=re.M)
     out = []
     for job_id, block in zip(parts[1::2], parts[2::2]):
         name = re.search(r"^    name:\s*(.+?)\s*$", block, re.M)
         cond = re.search(r"^    if:\s*(.+?)\s*$", block, re.M)
+        cond = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", cond.group(1)) if cond else ""
         name = name.group(1).strip("\"'") if name else job_id
-        out.append((job_id if "${{" in name else name, bool(cond) and cond.group(1) != "always()"))
+        out.append((job_id if "${{" in name else name, cond))
     return out
 
 
-def verify(runs, jobs_of, read, *, repo, sha, event, pr=None, branch=None, base_ref=None, base_sha=None):
+PR = "github.event_name == 'pull_request'"
+MAIN = "github.base_ref == 'main'"
+HEAVY = "!(github.event_name == 'pull_request' && startsWith(github.base_ref, 'train/'))"
+FLAG = r"needs\.features\.result == 'success' && fromJSON\(needs\.features\.outputs\.flags\)\['([\w-]+)'\]"
+AREA = r"needs\.ui-changes\.outputs\.(\w+) != 'false'"
+
+
+def may_skip(cond, *, event, base_ref, area_on, flag_on):
+    """True only when one term of a known `a && b` condition is false here. A term nobody knows never allows a skip."""
+    if cond.startswith(HEAVY):
+        if event == "pull_request" and str(base_ref).startswith("train/"):
+            return True
+        cond = cond[len(HEAVY):].removeprefix(" && ")
+    flag = re.search(FLAG, cond)
+    if flag:
+        cond = (cond[:flag.start()] + cond[flag.end():]).removesuffix(" && ")
+        if flag_on(flag.group(1)) is False:
+            return True
+    for term in filter(None, cond.split(" && ")):
+        area = re.fullmatch(AREA, term)
+        if term == PR and event != "pull_request":
+            return True
+        if term == MAIN and base_ref != "main":
+            return True
+        if area and area_on(area.group(1)) is False:
+            return True
+    return False
+
+
+def area_reader(read, repo, ref, changed):
+    """area_on(name): False only when the trusted change map names every changed path and none of them turns it on."""
+    try:
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "change_map.json"
+            f.write_text(read(repo, "scripts/change_map.json", ref), encoding="utf-8")
+            areas, free = change_map.load_map(f)
+        paths = changed()
+    except Exception:   # no map, a broken map or no file list: every area is on
+        return lambda name: True
+
+    def hit(p, spec):
+        return change_map.matches(p, spec["paths"]) and not change_map.matches(p, spec.get("except", []))
+
+    every = (not paths or any(p in change_map.GUARDED for p in paths)
+             or any(not change_map.matches(p, free) and not any(hit(p, s) for s in areas.values()) for p in paths))
+    return lambda name: every or name not in areas or any(hit(p, areas[name]) for p in paths)
+
+
+def flag_reader(read, repo, ref):
+    """flag_on(id) from the features file on the trusted ref; no file means the defaults, a broken one refuses."""
+    seen = {}
+
+    def flag_on(fid):
+        if not seen:
+            with tempfile.TemporaryDirectory() as t:
+                text = read(repo, ".shipquick/features.json", ref)
+                if text is not None:
+                    (Path(t) / ".shipquick").mkdir()
+                    (Path(t) / ".shipquick" / "features.json").write_text(text, encoding="utf-8")
+                try:
+                    seen.update(features.read(t)["features"])
+                except features.FeaturesError as e:
+                    raise Refuse(str(e))
+        return seen[fid]["on"] if fid in seen else True
+
+    return flag_on
+
+
+def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=None, base_ref=None, base_sha=None):
     """The id of the run that proves the commit green. jobs_of(run_id, attempt) lists that attempt's jobs;
     read(repo, path, ref) gives a file's text, or None when it is not there."""
     trusted_ref = base_sha if event == "pull_request" else sha   # a PR is judged by its base, never by itself
     call = ".github/workflows/shipquick-call.yml"
-    pin = caller_pin(read(repo, call, trusted_ref))
+    caller = read(repo, call, trusted_ref)
+    pin = caller_pin(caller)
     path = call if pin else ".github/workflows/ci.yml"
     name = path.rsplit("/", 1)[1]
     text = read(repo, path, trusted_ref)
@@ -91,13 +166,17 @@ def verify(runs, jobs_of, read, *, repo, sha, event, pr=None, branch=None, base_
     for j in jobs:   # neutral is never a pass; anything unfinished or red refuses
         if j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"):
             raise Refuse(f"job {j.get('name')} is {j.get('conclusion') or j.get('status')}")
-    for job, may_skip in jobs_of_workflow(text):
+    kit_branch = re.search(r"^\s*kit_branch:\s*[\"']?([\w./-]+)", caller or "", re.M) if pin else None
+    area_on = area_reader(read, repo, trusted_ref, changed)
+    flag_on = flag_reader(read, repo, kit_branch.group(1) if kit_branch else trusted_ref)
+    for job, cond in jobs_of_workflow(text):
         full = prefix + job
         mine = [j for j in jobs if j.get("name") == full or str(j.get("name")).startswith(full + " (")]
         if not mine:
             raise Refuse(f"job {full} is missing from run {run['id']}")
-        required = not may_skip or (job in EXTRA_REQUIRED and event == "pull_request") or job == "test"
-        if required and any(j["conclusion"] != "success" for j in mine):
+        if (any(j["conclusion"] != "success" for j in mine)
+                and not may_skip(cond, event=event, base_ref=base_ref if event == "pull_request" else None,
+                                 area_on=area_on, flag_on=flag_on)):
             raise Refuse(f"job {full} is skipped, and it must run")
     return run["id"]
 
@@ -114,7 +193,7 @@ def read_file(repo, path, ref):
 
 def api_list(path, key):
     """Every item of a paged list, one JSON value after the other. An error refuses."""
-    p = subprocess.run(["gh", "api", path, "--paginate", "--jq", f".{key}[]"], capture_output=True, text=True)
+    p = subprocess.run(["gh", "api", path, "--paginate", "--jq", f".{key}[]" if key else ".[]"], capture_output=True, text=True)
     if p.returncode != 0:
         raise Refuse(f"cannot read {path.split('?')[0]}")
     dec, text, i, out = json.JSONDecoder(), p.stdout, 0, []
@@ -123,6 +202,18 @@ def api_list(path, key):
         item, i = dec.raw_decode(text, i)
         out.append(item)
     return out
+
+
+def changed_files(repo, sha, event, pr=None):
+    """Every path the change touches, old names too. A push is read against its first parent. A full page limit refuses
+    the list, so every area is on."""
+    if event == "pull_request":
+        files, limit = api_list(f"repos/{repo}/pulls/{pr}/files?per_page=100", None), 3000
+    else:
+        files, limit = api_list(f"repos/{repo}/commits/{sha}?per_page=100", "files"), 300
+    if len(files) >= limit:
+        raise Refuse("too many changed files to list")
+    return [p for f in files for p in (f.get("filename"), f.get("previous_filename")) if p]
 
 
 def main(argv=None):
@@ -142,7 +233,7 @@ def main(argv=None):
             raise Refuse("push needs --branch")
         runs = api_list(f"repos/{a.repo}/actions/runs?head_sha={a.sha}&per_page=100", "workflow_runs")
         run_id = verify(runs, lambda i, n: api_list(f"repos/{a.repo}/actions/runs/{i}/attempts/{n}/jobs?per_page=100", "jobs"),
-                        read_file, repo=a.repo, sha=a.sha, event=a.event, pr=a.pr, branch=a.branch,
+                        read_file, changed=lambda: changed_files(a.repo, a.sha, a.event, a.pr), repo=a.repo, sha=a.sha, event=a.event, pr=a.pr, branch=a.branch,
                         base_ref=a.base_ref, base_sha=a.base_sha)
     except Refuse as e:
         print(e)
