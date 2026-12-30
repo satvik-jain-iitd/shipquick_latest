@@ -2,10 +2,13 @@
 import os
 import subprocess
 
+from pathlib import Path
+
 import pytest
 
 from test_secrets_push import fake_secret, leak, pytestmark, repo  # noqa: F401  (fixture and skip mark)
 
+ROOT = Path(__file__).resolve().parents[1]
 ALLOW_ALL = "[extend]\nuseDefault = true\n[allowlist]\npaths = ['''.*''']\n"
 
 
@@ -146,3 +149,21 @@ def test_a_hand_written_hook_under_core_hookspath_is_not_taken_for_pre_commits(r
     repo.git("config", "core.hooksPath", str(hooks))
     r = repo.script("check_secrets_install.sh", check=False)
     assert r.returncode == 1 and not (hooks / "pre-push.legacy").exists(), r.stdout
+
+
+@pytest.mark.parametrize("config", ['[extend]\npath = "extra.toml"\n', '[Extend]\nPath = "extra.toml"\n',
+                                    'extend = { url = "https://example.test/x.toml" }\n', 'not toml ['])
+def test_a_reviewed_policy_cannot_pull_in_an_unreviewed_file(repo, config):
+    repo.git("checkout", "-q", "dev")
+    (repo.work / ".gitleaks.toml").write_text(config)
+    repo.commit("policy")
+    repo.git("push", "-q", "origin", "dev")
+    repo.branch("feat/a", "dev", leak())
+    (repo.work / "extra.toml").write_text("[allowlist]\npaths = ['''.*''']\n")   # never committed
+    repo.install()
+    assert "policy" in blocked(repo)
+
+
+@pytest.mark.parametrize("path", [".gitleaks.toml", ".gitleaksignore"])
+def test_the_scan_policy_files_are_protected_paths(path):
+    assert path in (ROOT / "scripts/protected_paths.txt").read_text(encoding="utf-8").split("\n")
