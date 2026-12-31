@@ -16,7 +16,7 @@ the pull request reads the file from the base branch, never from the branch unde
 
 Turning a feature off will always mean the owner does more by hand. It will never mean a check is skipped without his say.
 `adoption` and `gate` are locked: `features.sh set` refuses them and the reader always says they are on, because they
-guard every other feature.
+guard every other feature. The `secret-scan` job in `checks.yml` has no switch at all: it is a security scan.
 
 What works today: the file, the reader, `features.sh get` and `set`, and `adopt.sh`, which writes the file and honours
 `pre-commit` and `roadmap`. What does not work yet: the CI jobs and the other scripts do not read the file. Until stories

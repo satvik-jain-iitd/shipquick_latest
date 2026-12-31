@@ -22,6 +22,11 @@ detekt*.yml
 # it is being merged through, or the list that protects everything else.
 scripts/protected_paths.txt
 scripts/review_merge.sh
+# SQ-CI-008: the secret scan's policy and its exceptions. Only a reviewed, owner-approved change may widen them.
+.gitleaks.toml
+.gitleaksignore
+# SQ-CI-005: the release decision is an enforcer too
+scripts/release.sh
 scripts/mode.sh
 scripts/has_dev_link.sh
 scripts/check_*.py

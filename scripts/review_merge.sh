@@ -41,7 +41,7 @@ mode=$("$HERE/mode.sh" get 2>/dev/null) || refuse "mode is not set (ask the owne
 [ "$mode" = auto ] || refuse "mode is $mode (only auto merges)"
 
 repo="${2:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
-json=$(gh pr view "$pr" -R "$repo" --json state,isDraft,mergeable,baseRefName,headRefOid,title,author,body,reviews,statusCheckRollup) || refuse "cannot read pull request $pr"
+json=$(gh pr view "$pr" -R "$repo" --json state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid,title,author,body,reviews,statusCheckRollup) || refuse "cannot read pull request $pr"
 field() { jq -r "$1" <<<"$json"; }
 
 # story #425: the `merge-gate` feature, read as committed on the PR's base branch (never this checkout, which a PR could
@@ -178,6 +178,9 @@ gate_concl=$(jq -r --arg n "$gate_name" '
   | ((.conclusion // .state // "") | ascii_upcase)
 ' <<<"$json" | head -1)
 [ "$gate_concl" = SUCCESS ] || refuse "required check $gate_name is $gate_concl, not SUCCESS"
+# story SQ-CI-005C: any workflow can name a job `gate`, so the trusted run itself is read. caller_raw is from the BASE branch.
+why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$(field .headRefOid)" --event pull_request --pr "$pr" \
+  --base-ref "$(field .baseRefName)" --base-sha "$(field .baseRefOid)") || refuse "$why"
 
 # story #424: the `close-on-merge` flag is read as committed on the PR's base branch, never from this checkout; any error refuses.
 base_ref=$(field .baseRefName); cm_rc=0

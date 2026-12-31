@@ -12,6 +12,13 @@ See `pm/agile/RELEASE_GUIDE.md` for the release steps.
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+Tag `v0.16.0`, "security maintenance: the secret scan, gate check and release fail closed". Notes: `docs/RELEASE_NOTES_v0.16.0.md`. Breaking changes, released as a minor version by a one-time pre-1.0 exception the product owner approved.
+
+### Security
+- The push scan reads every outgoing commit and message and fails closed; CI runs the same scan in the framework and in children (stories #617 to #620).
+- Merge and release read one trusted gate result; every required job must have run on the right base; a release runs only from the approved checkout and repository (stories #621 to #625).
+
 ## [0.15.0] - 2026-11-20
 Tag `v0.15.0`, "gates that run for a child too, and light CI on a train". Notes: `docs/RELEASE_NOTES_v0.15.0.md`.
 
