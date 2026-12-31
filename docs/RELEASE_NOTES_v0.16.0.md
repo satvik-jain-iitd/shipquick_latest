@@ -22,7 +22,12 @@ This release has breaking changes and is still a minor version. `pm/agile/RELEAS
 - A secret in a commit message or tag message stops the push.
 - Children get a new `secret-scan` CI job with no off switch.
 - A PR that changes a workflow file cannot be merged by `review_merge.sh`. The owner merges it.
-- `release.sh` needs `.shipquick/release-repo`, a clean checkout of `main`, notes with a `## What a child does after the bump
+- `release.sh` needs `.shipquick/release-repo`, a clean checkout of `main`, notes with a `## Rollback` section, and a demo note.
+- `release.sh` needs `origin` to fetch from and push to only the approved repository. `RELEASE_REPO` no longer works.
+- A merge is refused when a required CI job was skipped.
+- A scan policy may not use `extend.path` or `extend.url`. A custom policy needs Python 3.11 or newer.
+
+## What a child does after the bump
 
 1. Run `bash knowledge/shipquick_latest/scripts/adopt.sh . --ref v0.16.0` and commit the result.
 2. Install `gitleaks` on each machine that pushes.
