@@ -223,3 +223,14 @@ The steps of a train, in order:
 6. The reviewer checks the union and asks a second reviewer.
 7. The owner's yes.
 8. The merge goes through `scripts/review_merge.sh`. Who runs it depends on the mode and on protected paths (section 13); a train that touches `.shipquick/*` is the owner's own merge.
+
+## 18. What the secret scan does not see (story #660)
+
+The push scan and the CI scan use gitleaks. A clean result does not cover the items below. Check them by eye.
+
+- Text in UTF-16 text encoding, and compressed files. The scan does not open them.
+- Names: file names, branch names, tag names and author names. The scan reads file content and commit and tag messages only.
+- Paths that gitleaks skips by default: lock files (`yarn.lock`, `package-lock.json`, `go.sum`), `node_modules`, `.svg`, `.pdf`, `.bin` and other media or binary names.
+- A token with no vendor rule of its own, such as a Supabase access token. It is found only when a word such as `token` or `key` sits near it.
+
+`tests/test_secrets_coverage.py` proves each line. When the scan learns one of them, its test fails: then update this list.
