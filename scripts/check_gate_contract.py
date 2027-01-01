@@ -130,25 +130,47 @@ def one_of_each(pairs):
     return dict(pairs)
 
 
+def job_list(jobs):
+    if not (isinstance(jobs, list) and jobs and all(isinstance(j, str) and j for j in jobs)):
+        raise ValueError
+    return jobs
+
+
 def required_for(text, branch):
-    """The jobs that must be success for this target branch. A branch is never left out without a word: list its
-    jobs, or give `not_applicable` a reason."""
+    """(jobs of the judged run, (second workflow, its jobs) or None) for this target branch. A branch is never left
+    out without a word: name its jobs, or give `not_applicable` a reason."""
     try:
         data = json.loads(text, object_pairs_hook=one_of_each)
         entry = data["branches"][branch]
         if type(data["version"]) is not int or data["version"] != 1 or set(data) != {"version", "branches"}:
             raise ValueError
-        if set(entry) == {"jobs"}:
-            jobs = entry["jobs"]
-            if isinstance(jobs, list) and jobs and all(isinstance(j, str) and j for j in jobs):
-                return jobs
-        elif set(entry) == {"not_applicable"}:
+        if set(entry) == {"not_applicable"}:
             reason = entry["not_applicable"]
             if isinstance(reason, str) and reason.strip():
-                return []
-        raise ValueError
+                return [], None
+            raise ValueError
+        if not entry or set(entry) - {"jobs", "also"}:
+            raise ValueError
+        second = None
+        if "also" in entry:
+            also = entry["also"]
+            if set(also) != {"workflow", "jobs"} or not re.fullmatch(r"\.github/workflows/[\w.-]+\.ya?ml", also["workflow"]):
+                raise ValueError
+            second = also["workflow"], job_list(also["jobs"])
+        return job_list(entry["jobs"]) if "jobs" in entry else [], second
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Refuse(f"{POLICY} cannot be read, or does not cover the branch {branch}")
+
+
+def green_jobs(jobs, required, run_id):
+    """Nothing in the run is red or unfinished (neutral is never a pass), and every named job is there and success."""
+    for j in jobs:
+        if j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"):
+            raise Refuse(f"job {j.get('name')} is {j.get('conclusion') or j.get('status')}")
+    for want in required:
+        mine = [j for j in jobs if j.get("name") == want]   # exact name: each matrix leg is listed on its own
+        if not mine or any(j.get("conclusion") != "success" for j in mine):
+            raise Refuse(f"job {want} is named in {POLICY} and is not success in run {run_id}")
 
 
 def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=None, base_ref=None, base_sha=None):
@@ -167,16 +189,23 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
     rules = on_base if rules_ref == trusted_ref else read(repo, POLICY, rules_ref)
     if on_base is not None and on_base != rules:
         raise Refuse(f"{POLICY} on this branch is not the one on {rules_ref}, so it would not be used")
-    required = required_for(rules, base_ref if event == "pull_request" else branch) if rules is not None else []
-    name = path.rsplit("/", 1)[1]
-    text = read(repo, path, trusted_ref)
-    if text is None:
-        raise Refuse(f"cannot read {name} at the trusted revision {str(trusted_ref)[:10]}")
-    if event == "pull_request" and read(repo, path, sha) != text:
-        raise Refuse(f"the pull request changes {name}, so its run cannot prove itself: the owner reviews and merges it")
+    required, second = (required_for(rules, base_ref if event == "pull_request" else branch)
+                        if rules is not None else ([], None))
+    if second and second[0] == path:
+        raise Refuse(f"{POLICY} cannot name {path} as a second run: it is the run that is judged")
 
-    def trusted(r):
-        if (r.get("path") != path or r.get("head_sha") != sha or r.get("event") != event
+    def unchanged(wf):
+        """The workflow text at the trusted revision; a pull request that changes it cannot prove itself."""
+        name = wf.rsplit("/", 1)[1]
+        text = read(repo, wf, trusted_ref)
+        if text is None:
+            raise Refuse(f"cannot read {name} at the trusted revision {str(trusted_ref)[:10]}")
+        if event == "pull_request" and read(repo, wf, sha) != text:
+            raise Refuse(f"the pull request changes {name}, so its run cannot prove itself: the owner reviews and merges it")
+        return text
+
+    def trusted(r, wf):
+        if (r.get("path") != wf or r.get("head_sha") != sha or r.get("event") != event
                 or (r.get("head_repository") or {}).get("full_name") != repo):
             return False
         if event == "pull_request":
@@ -186,12 +215,17 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
                     and base.get("ref") == base_ref and base.get("sha") == base_sha)
         return r.get("head_branch") == branch
 
-    found = [r for r in runs if trusted(r)]
-    if not found:
-        raise Refuse(f"no {name} run for this {event} of {sha[:10]} against this base in {repo}")
-    run = max(found, key=lambda r: (r["run_number"], r["run_attempt"]))
-    if run.get("status") != "completed" or run.get("conclusion") != "success":
-        raise Refuse(f"run {run['id']} is {run.get('conclusion') or run.get('status')}, not success")
+    def newest(wf):
+        found = [r for r in runs if trusted(r, wf)]
+        if not found:
+            raise Refuse(f"no {wf.rsplit('/', 1)[1]} run for this {event} of {sha[:10]} against this base in {repo}")
+        run = max(found, key=lambda r: (r["run_number"], r["run_attempt"]))
+        if run.get("status") != "completed" or run.get("conclusion") != "success":
+            raise Refuse(f"run {run['id']} is {run.get('conclusion') or run.get('status')}, not success")
+        return run
+
+    text = unchanged(path)
+    run = newest(path)
 
     prefix = ""
     if pin:
@@ -207,13 +241,11 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
         prefix = "shipquick-checks / "
 
     jobs = jobs_of(run["id"], run["run_attempt"])
-    for j in jobs:   # neutral is never a pass; anything unfinished or red refuses
-        if j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"):
-            raise Refuse(f"job {j.get('name')} is {j.get('conclusion') or j.get('status')}")
-    for want in required:
-        mine = [j for j in jobs if j.get("name") == want]   # exact name: each matrix leg is listed on its own
-        if not mine or any(j.get("conclusion") != "success" for j in mine):
-            raise Refuse(f"job {want} is named in {POLICY} and is not success in run {run['id']}")
+    green_jobs(jobs, required, run["id"])
+    if second:   # story #654: the project's own run, proven the same way; jobs are looked up in this run only
+        unchanged(second[0])
+        other = newest(second[0])
+        green_jobs(jobs_of(other["id"], other["run_attempt"]), second[1], other["id"])
     area_on = area_reader(read, repo, trusted_ref, changed)
     flag_on = flag_reader(read, repo, rules_ref)
     for job, cond in jobs_of_workflow(text):
