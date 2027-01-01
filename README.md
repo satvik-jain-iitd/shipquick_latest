@@ -118,7 +118,7 @@ flowchart TD
     H --> I["Open a pull request to dev"]
     I --> J{"All gates pass?<br/>CI green + 1 approval<br/>+ comments resolved"}
     J -->|"No"| H
-    J -->|"Yes"| K["Owner merges the pull request"]
+    J -->|"Yes"| K["Merge, by the mode (docs/MODES.md)"]
     K --> L["Issue closes, card goes to Done"]
     L --> M{"Sprint goal met?<br/>end of the week"}
     M -->|"Yes"| N["Sprint review and retrospective"]
@@ -126,7 +126,7 @@ flowchart TD
     O --> A
 ```
 
-In one line: **idea → issue → refine → plan → branch → test first → pull request → gates → owner merges → release.**
+In one line: **idea → issue → refine → plan → branch → test first → pull request → gates → merge by the mode → release.**
 The loop repeats every week (one sprint).
 
 New to GitHub? Read the full walkthrough in `docs/development-flow.md`. It explains every word in plain English.
@@ -142,7 +142,7 @@ feat/<issue>-<slug>  →  dev  →  main
 
 | Branch | Purpose | Rule |
 |---|---|---|
-| `main` | Release-ready code | Protected. Only the owner merges. Never push direct. |
+| `main` | Release-ready code | Protected. Who merges follows the mode (`docs/MODES.md`). Never push direct. |
 | `dev` | Integration and testing | Protected. Changes arrive only via pull requests. |
 | `feat/<issue>-<slug>` | One feature at a time | Branched from `dev`. Deleted after merge. |
 

@@ -31,7 +31,7 @@ PHRASES = [
     (19, "Teammate blocks:", ("CLAUDE.md",)),
     (20, "Radar first", ("CLAUDE.md",)),
     (22, "The build account (`klickbae8yt-star`) makes every commit, push and PR", ("CLAUDE.md",)),
-    (30, "The reviewer leaves comments on every changed file", ("CLAUDE.md",)),
+    (30, "The reviewer reads every changed file", ("CLAUDE.md",)),
     (37, "Harden the gate before enforcing anything new", ("CLAUDE.md",)),
     (33, 'at least three "Why" lines', ("CLAUDE.md", "skills/shipquick-feedback/SKILL.md")),
     (38, "Library first", ("CLAUDE.md",)),

@@ -18,6 +18,8 @@ open a PR instead. An agent never runs `set`: if it could set auto, it could mer
 project. The table below is per role, not per session: any account listed as `coder` may code, any account
 listed as `reviewer` may review and approve, and the same account can never do both on one pull request.
 
+This table is the one source for who reviews and who merges. Every other rule file agrees with it or points to it. A mode that is not set or cannot be read is treated as manual: no agent merges.
+
 | Mode | Who codes | Who reviews | Who merges | What still stops for the owner |
 |---|---|---|---|---|
 | Manual | a coder account | the owner | the owner | everything: the agents code and open pull requests |

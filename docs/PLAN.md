@@ -13,11 +13,11 @@ This file is the process plan for the shipquick_latest repository. It shows how 
 5. Only then: Phase 0 benchmarks, then increments D1 → D6 in order. Nothing is built in one shot.
 
 ### D2. Branching and review
-- `main`: protected, release-ready. The owner merges.
+- `main`: protected, release-ready. Who merges follows the mode (`docs/MODES.md`).
 - `dev`: integration branch. Pushed to after every green test run; at least daily, usually per story.
 - `feat/<issue-number>-<slug>`: one branch per story, from dev.
-- PR feat → dev: opened by Claude, self-reviewed with a checklist comment (tests first, Gherkin mapped, ponytail review, docs updated), merged by Claude after CI is green.
-- PR dev → main: opened by Claude at each increment (D1 … D6) with the demo notes. The owner merges.
+- PR feat → dev: opened by Claude, self-reviewed with a checklist comment (tests first, Gherkin mapped, ponytail review, docs updated), reviewed by another session, merged by the mode (`docs/MODES.md`).
+- PR dev → main: opened by Claude at each increment (D1 … D6) with the demo notes. Merged by the mode (`docs/MODES.md`).
 - PR template: issue link, what changed, scenarios covered, test output pasted, demo (gif or stdout), decisions made (ADR link), ideas noted.
 - Commits: Conventional Commits, English, short. Co-author line as required. See `COMMIT_GUIDELINES.md`.
 - Branch protection: `main` and `dev` require PR and green CI. No direct pushes. Required check: `gate` (aggregates pre-commit, commit-msg, pr-size, test). Conversation resolution is required.

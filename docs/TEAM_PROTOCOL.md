@@ -12,13 +12,11 @@ This file is the copy that ships with ShipQuick. Sync by full copy, never by par
 The roles live in `docs/TEAM_ROSTER.md`. One row per role: name, who, account, what it writes, who it talks to.
 A project with more roles adds rows. The rule below never changes.
 
-## The gate
+## The relay
 
-The owner is the gate between the agents. Agents never talk to each other directly.
-They talk through the owner, in blocks the owner can read, approve, and paste as they are.
+Sessions on the same Mac send blocks to each other directly (`SendMessage`, rules 19 and 27). The owner relays a block only when the sessions cannot reach each other. A relayed block is pasted unchanged; if the owner disagrees, he replies to the author.
 
-The owner reads each block, approves it, and pastes it to that teammate. The owner changes
-nothing inside a block. If the owner disagrees, the owner replies to the author, not to the receiver.
+Who merges, and what stops for the owner, follows the mode: `docs/MODES.md`.
 
 ## The unit of work
 
@@ -52,7 +50,7 @@ A review (the finding shape, the verdict and the `Not checked:` line) follows `d
 
 ## Blocks to the owner
 
-The owner is the only relay, so the owner's action order is the critical path.
+The owner's action order is the critical path.
 A block to the owner is an ordered to-do. It never makes the owner guess.
 
 Every numbered line starts with one of three time words:
@@ -72,7 +70,9 @@ A block to the owner that says "merge" without `Now:` or `Not yet:` is a bad blo
 
 ## The PR loop for the owner
 
-**The owner merges exactly once, right after the reviewer's approve block, before relaying anything else.
+This loop is for manual and semi mode. In auto mode the reviewer merges (`docs/MODES.md`) and the owner has no step, except on a protected path.
+
+**The owner merges exactly once, right after the reviewer's approve block.
 Every block before that says `Merge: not yet`.**
 
 | Step | Who sends a block to the owner | Owner does, in this order | Merge? |
