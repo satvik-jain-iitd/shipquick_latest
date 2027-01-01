@@ -64,7 +64,8 @@ case "$1" in
          *contents/docs/screens.txt*)
            [ -f "$STUB_DIR/screens_b64" ] && { cat "$STUB_DIR/screens_b64"; exit 0; }; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
          *compare/*)
-           [ -f "$STUB_DIR/behind" ] && { cat "$STUB_DIR/behind"; exit 0; }; echo 0; exit 0 ;;
+           n=0; [ -f "$STUB_DIR/behind" ] && n=$(cat "$STUB_DIR/behind")   # the script's own --jq picks the field
+           printf '{"ahead_by": 7, "behind_by": %s}' "$n" | jq -r "${@: -1}"; exit ;;
          *pulls/*/commits*)
            [ -f "$STUB_DIR/commits.json" ] && { cat "$STUB_DIR/commits.json"; exit 0; }; echo '[]'; exit 0 ;;
          *pulls/*/files*)

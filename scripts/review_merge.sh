@@ -57,7 +57,7 @@ esac
 { [ "$(field .state)" = OPEN ] && [ "$(field .isDraft)" = false ]; } || refuse "pull request is not open, or is a draft"
 [ "$(field .mergeable)" != CONFLICTING ] || refuse "pull request has conflicts"
 # story #655: a hold stops the merge (an objection and a stale base are checked below).
-held=$(jq -r '[.labels[]?.name | select(ascii_downcase as $n | $n == "do-not-merge" or $n == "hold")][0] // ""' <<<"$json")
+held=$(jq -r '[.labels[]?.name | select(ascii_downcase as $n | $n == "do-not-merge" or $n == "hold")][0] // ""' <<<"$json") || refuse "cannot read the labels"
 [ -z "$held" ] || refuse "pull request is held by the label $held (remove it when the hold is over)"
 
 # story #140: who may author and who may approve come from the PR's OWN repo's .shipquick/roles.yml,
@@ -95,9 +95,11 @@ reviewer_account=$(jq -r --arg revs "$reviewers" --arg author "$author" --arg he
 [ -n "$reviewer_account" ] || refuse "not approved by a reviewer account (other than the author, $author) on the latest commit"
 
 # story #655: any account's standing change request, the owner's too, stops the merge.
-objector=$(jq -r '[.reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
-  | group_by(.author.login) | map(last) | map(select(.state == "CHANGES_REQUESTED"))[0].author.login // ""' <<<"$json")
-[ -z "$objector" ] || refuse "$objector asked for changes and has not approved or been dismissed since"
+# An account's latest verdict counts; a change request with no account name can never be cleared by another row, so it counts.
+objections=$(jq -r '[.reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
+  | (map(select(.author.login != null)) | group_by(.author.login) | map(last)) + map(select(.author.login == null))
+  | map(select(.state == "CHANGES_REQUESTED")) | length' <<<"$json") || refuse "cannot read the reviews"
+[ "$objections" = 0 ] || refuse "$objections change request(s) still standing: each needs its author's approval or a dismissal"
 
 # story #318 (A4b): the approving review must say what it decided and what it did not check. Both are whole lines.
 approval_body=$(jq -r --arg r "$reviewer_account" --arg head "$(field .headRefOid)" \

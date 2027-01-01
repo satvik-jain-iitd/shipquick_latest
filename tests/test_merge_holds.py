@@ -19,11 +19,32 @@ def test_s655_a_hold_label_refuses(env, label):  # noqa: F811
     stops(*env(pr={**good(), "labels": [{"name": label}]}), "held by the label")
 
 
-def test_s655_a_standing_change_request_refuses(env):  # noqa: F811
+def verdicts(*rows):
+    """good() plus one review per (login, state), in time order, after the reviewer's approval."""
     pr = good()
-    pr["reviews"].insert(0, {"author": {"login": "some-owner"}, "state": "CHANGES_REQUESTED", "commit": {"oid": "old"}, "body": "no"})
-    pr["reviews"].append({"author": {"login": "some-owner"}, "state": "COMMENTED", "commit": {"oid": "abc123"}, "body": "note"})
-    stops(*env(pr=pr), "some-owner asked for changes")
+    pr["reviews"] += [{"author": {"login": who} if who else None, "state": state, "commit": {"oid": "old"}, "body": ""} for who, state in rows]
+    return pr
+
+
+@pytest.mark.parametrize("rows", [
+    [("owner", "CHANGES_REQUESTED"), ("owner", "COMMENTED")],
+    [("owner", "APPROVED"), ("owner", "CHANGES_REQUESTED")],                     # the latest counts, not the first
+    [("a-first", "APPROVED"), ("z-last", "CHANGES_REQUESTED")],                  # every account, not the first one
+    [(None, "CHANGES_REQUESTED")],                                                # no account name still objects
+    [(None, "CHANGES_REQUESTED"), (None, "APPROVED")],
+], ids=["comment-after", "later-than-approval", "second-account", "no-login", "no-login-then-approval"])
+def test_s655_a_standing_change_request_refuses(env, rows):  # noqa: F811
+    stops(*env(pr=verdicts(*rows)), "1 change request(s) still standing")
+
+
+@pytest.mark.parametrize("later", ["APPROVED", "DISMISSED"])
+def test_s655_a_cleared_change_request_merges(env, later):  # noqa: F811
+    r, merged = env(pr=verdicts(("owner", "CHANGES_REQUESTED"), ("owner", later)))
+    assert r.returncode == 0 and "pr merge" in merged, r.stderr
+
+
+def test_s655_labels_that_cannot_be_read_refuse(env):  # noqa: F811
+    stops(*env(pr={**good(), "labels": [{"name": None}]}), "cannot read the labels")
 
 
 def test_s655_a_draft_still_refuses(env):  # noqa: F811
