@@ -352,3 +352,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Owner approved publication; tagged v0.16.0 at e0bc9a1f, published the GitHub Release, opened the back-merge | v0.16.0 | asked: publish |
 | - | 2027-01-01 | shipquick-dev | Post-release closure of v0.16.0: checked the tag, the release and CI; wrote seven follow-up rows | docs/follow-ups.md | asked: none |
 | - | 2027-01-01 | shipquick-qa | Reviewed the child test (PRs #3 to #6 of the test child), release PR #627 and back-merge PR #628; merged #628 | PR #627, PR #628 | none |
+| - | 2027-01-01 | shipquick-dev | Bound the gate's merge to the checked head commit, two tests first (SQ-SIM A01) | story #651 | asked: yes to stories 651, 650, 653, 649, 662 |
