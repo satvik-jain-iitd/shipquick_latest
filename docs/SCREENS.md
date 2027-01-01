@@ -166,3 +166,21 @@ headless with Playwright already installed.
 **Does not apply to**: a backend-only or CLI project; a screen whose content changes every run (live data, a
 map tile) unless the project can freeze it; a `dev -> main` promotion or `main -> dev` back-merge (skipped
 the same way `check_frontend_design.sh` already skips those, story #121).
+
+## Before anything is published (story #652)
+
+A test tool takes its own picture when a step fails. That picture can show a real person. So:
+
+- A run that reads live data publishes nothing to a public place. Keep its output private, with a short keep time.
+- A public branch, page or artifact gets only files a flow named, made from made-up data.
+- Videos, logs and traces are never published to a public place.
+- Run this as the last step before the publish, and publish only when it exits 0:
+
+```bash
+python3 knowledge/shipquick_latest/scripts/check_publish.py screens-out docs/publish.txt
+```
+
+`docs/publish.txt` holds one exact file name per line. There are no wildcards. Adding a name says its data is made up.
+
+Limits: the check reads names and file types, never the picture. It protects only the jobs that call it.
+Data that is already public is a separate matter for the owner.
