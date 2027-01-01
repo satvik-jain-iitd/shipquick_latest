@@ -736,6 +736,7 @@ jobs:
             tests/test_check_ui_docs.py
             tests/test_check_workflow_security.py
             tests/test_child_bump.py
+            tests/test_child_scan_lifecycle.py
             tests/test_ci_roles_base.py
             tests/test_clone_path.py
             tests/test_close_linked_issues.py
@@ -777,6 +778,7 @@ jobs:
             tests/test_screens_replacement.py
             tests/test_secrets_ci.py
             tests/test_secrets_policy.py
+            tests/test_secrets_push.py
             tests/test_sensitive_route.py
             tests/test_ui_catch_all.py
             tests/test_ui_coverage.py
