@@ -124,24 +124,31 @@ def flag_reader(read, repo, ref):
     return flag_on
 
 
+def one_of_each(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("a key is written twice")
+    return dict(pairs)
+
+
 def required_for(text, branch):
-    """(jobs that must be success, the workflow of the run or None) for this target branch. A branch is never left out
-    without a word: list its jobs, or give `not_applicable` a reason."""
+    """The jobs that must be success for this target branch. A branch is never left out without a word: list its
+    jobs, or give `not_applicable` a reason."""
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=one_of_each)
         entry = data["branches"][branch]
-        if data["version"] != 1 or set(data) != {"version", "branches"} or set(entry) - {"jobs", "workflow", "not_applicable"}:
+        if type(data["version"]) is not int or data["version"] != 1 or set(data) != {"version", "branches"}:
             raise ValueError
-        jobs, workflow, reason = entry.get("jobs", []), entry.get("workflow"), entry.get("not_applicable")
-        if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
-            raise ValueError
-        if workflow is not None and not re.fullmatch(r"\.github/workflows/[\w.-]+\.ya?ml", workflow):
-            raise ValueError
-        if reason is None and not jobs or reason is not None and (jobs or workflow or not str(reason).strip()):
-            raise ValueError
-    except (ValueError, KeyError, TypeError):
+        if set(entry) == {"jobs"}:
+            jobs = entry["jobs"]
+            if isinstance(jobs, list) and jobs and all(isinstance(j, str) and j for j in jobs):
+                return jobs
+        elif set(entry) == {"not_applicable"}:
+            reason = entry["not_applicable"]
+            if isinstance(reason, str) and reason.strip():
+                return []
+        raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Refuse(f"{POLICY} cannot be read, or does not cover the branch {branch}")
-    return jobs, workflow
 
 
 def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=None, base_ref=None, base_sha=None):
@@ -154,15 +161,13 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
     path = call if pin else ".github/workflows/ci.yml"
     kit_branch = re.search(r"^\s*kit_branch:\s*[\"']?([\w./-]+)", caller or "", re.M) if pin else None
     rules_ref = kit_branch.group(1) if kit_branch else trusted_ref   # a split child keeps its rules on the kit branch
-    if event == "pull_request" and read(repo, POLICY, sha) != read(repo, POLICY, trusted_ref):
+    on_base = read(repo, POLICY, trusted_ref)
+    if event == "pull_request" and read(repo, POLICY, sha) != on_base:
         raise Refuse(f"the pull request changes {POLICY}: the owner reviews and merges it")
-    rules = read(repo, POLICY, rules_ref)
-    required, workflow = required_for(rules, base_ref if event == "pull_request" else branch) if rules is not None else ([], None)
-    if workflow:
-        child, path = pin, workflow
-        pin = caller_pin(read(repo, path, trusted_ref))
-        if child and not pin:
-            raise Refuse(f"{path} does not call ShipQuick's checks, so it cannot be the run that is judged")
+    rules = on_base if rules_ref == trusted_ref else read(repo, POLICY, rules_ref)
+    if on_base is not None and on_base != rules:
+        raise Refuse(f"{POLICY} on this branch is not the one on {rules_ref}, so it would not be used")
+    required = required_for(rules, base_ref if event == "pull_request" else branch) if rules is not None else []
     name = path.rsplit("/", 1)[1]
     text = read(repo, path, trusted_ref)
     if text is None:
@@ -206,7 +211,7 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
         if j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"):
             raise Refuse(f"job {j.get('name')} is {j.get('conclusion') or j.get('status')}")
     for want in required:
-        mine = [j for j in jobs if j.get("name") == want or str(j.get("name")).startswith(want + " (")]
+        mine = [j for j in jobs if j.get("name") == want]   # exact name: each matrix leg is listed on its own
         if not mine or any(j.get("conclusion") != "success" for j in mine):
             raise Refuse(f"job {want} is named in {POLICY} and is not success in run {run['id']}")
     area_on = area_reader(read, repo, trusted_ref, changed)
