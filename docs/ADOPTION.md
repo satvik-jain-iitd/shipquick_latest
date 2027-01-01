@@ -262,6 +262,31 @@ A map for it:
 
 `tests/test_child_map_doc.py` runs the commands of this snippet, and the sample child walk runs it in a generated child.
 
+## First adoption
+
+Start in a clone of the new child repo. It must have a GitHub `origin`. Use a release tag, not a branch. The accounts are GitHub logins; no token is written to any file.
+
+```bash
+git submodule add <kit url> knowledge/shipquick_latest
+git -C knowledge/shipquick_latest checkout -q --detach <release tag>
+git add knowledge/shipquick_latest
+bash knowledge/shipquick_latest/scripts/adopt.sh . --ref <release tag> --coder <coder> --reviewer <reviewer> --owner <owner> --milestone D0
+git add -A
+git commit -q -m "chore: adopt ShipQuick <release tag>"
+```
+
+Then push, and have the owner run the command `adopt.sh` printed, to make `shipquick-checks / gate` a required check. Then check:
+
+```bash
+bash knowledge/shipquick_latest/scripts/adopt.sh . --check
+```
+
+It must print `adopted`. A wrong or missing pin, or no required check, makes it print `not adopted` with the reason.
+
+Do not add the submodule with `--depth 1 -b <branch>`. A shallow clone holds only the kit's default branch, so git stops with `'origin/<branch>' is not a commit`.
+
+This sets up one branch. A child that keeps the kit on another branch adds `--kit-branch <branch>` (see "Rule-24 children"). The mode and the environment links are the owner's own steps.
+
 ## Checklist for each child
 
 Do these in order, in the child repo. One step at a time.
