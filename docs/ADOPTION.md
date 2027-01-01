@@ -262,6 +262,16 @@ A map for it:
 
 `tests/test_child_map_doc.py` runs the commands of this snippet, and the sample child walk runs it in a generated child.
 
+## Before you require a check (story #659)
+
+Run the preflight first. It only reads:
+
+```bash
+python3 knowledge/shipquick_latest/scripts/preflight.py --repo owner/name --branch dev
+```
+
+It prints what is required now, what can be required next, and in what order. A check that has not run on a pull request into that branch is not proposed. If the branch rules cannot be read, it says "not verified" and proposes nothing. Pass `--check NAME` when the project has no `.shipquick/required-checks.json`. Changing the rules is a separate step the owner does.
+
 ## First adoption
 
 Start in a clone of the new child repo. It must have a GitHub `origin`. Use a release tag, not a branch. The accounts are GitHub logins; no token is written to any file.
