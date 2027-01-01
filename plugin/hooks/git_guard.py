@@ -23,6 +23,51 @@ NO_CONFIG_VAR = "PRE_COMMIT_ALLOW_NO_CONFIG="
 ASSIGNERS = {"export", "env", "declare", "typeset"}
 
 
+# Story #680: `env` is read only in forms that mean the same on macOS and GNU. Anything else is blocked,
+# because a guess about which word is the command is how a bypass gets through.
+ENV_FLAGS = "i0v"
+ENV_SHORT_VALUE = "uCP"    # the value is the rest of the cluster, or the next word
+ENV_LONG = ("--ignore-environment", "--null", "--debug", "--help", "--version")
+ENV_LONG_WITH_EQUALS = ("--unset=", "--chdir=")
+ENV_LIMIT = 20             # more `env` words than this is not a real command, and the hook has 5 seconds
+
+
+def unwrap_env(seg):
+    """(segment without `env` and its options, None), or (None, why it cannot be read for sure)."""
+    head = []
+    for _ in range(ENV_LIMIT):
+        i = 0
+        while i < len(seg) and "=" in seg[i] and not seg[i].startswith("-"):
+            i += 1
+        if i >= len(seg) or os.path.basename(seg[i]) != "env":
+            return head + seg, None
+        head += seg[:i]
+        i += 1
+        while i < len(seg) and seg[i].startswith("-"):
+            opt = seg[i]
+            i += 1
+            if opt == "--":
+                break
+            if opt.startswith("--"):
+                if opt not in ENV_LONG and not opt.startswith(ENV_LONG_WITH_EQUALS):
+                    return None, f"env option {opt} cannot be read for sure"
+                continue
+            for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX
+                if letter in ENV_FLAGS:
+                    continue
+                if letter not in ENV_SHORT_VALUE:   # -S too: env splits its value by rules of its own
+                    return None, f"env option {opt} cannot be read for sure"
+                if not opt[at + 1:]:
+                    i += 1
+                break
+        while i < len(seg) and "=" in seg[i]:   # after the options every word with = is an assignment
+            if not seg[i].startswith("-"):
+                head.append(seg[i])
+            i += 1
+        seg = seg[i:]
+    return None, "too many env words to read"
+
+
 def no_config_reason(seg):
     """Story #480: a segment that lets pre-commit pass with no config, so no hook runs."""
     for tok in seg:   # only the leading VAR=value words, with or without export / env in front
@@ -104,7 +149,8 @@ def is_hooks_redirect(setting):
 
 def block_reason(command):
     for seg in segments_of(tokens_of(command)):
-        reason = no_config_reason(seg)
+        seg, unsure = unwrap_env(seg)
+        reason = unsure or no_config_reason(seg)
         if reason:
             return reason
         args, prefixes = git_args_of(seg)

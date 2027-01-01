@@ -17,6 +17,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)" || exit 2
+GUESSED=0   # story #680: 1 = BASE came from history, not from the caller
 if [ -z "${BASE:-}" ]; then
   BASE=dev
   # story #469: a rule-24 child cuts its bump branch from the kit branch; compare with that branch, not dev. An explicit BASE wins.
@@ -27,11 +28,13 @@ if [ -z "${BASE:-}" ]; then
     if [ -n "$kit" ] && git merge-base --is-ancestor "origin/$kit" HEAD 2>/dev/null; then
       ahead_kit=$(git rev-list --count "origin/$kit..HEAD"); ahead_dev=$(git rev-list --count "origin/dev..HEAD" 2>/dev/null || echo 999999999)
       if [ "$ahead_kit" -lt "$ahead_dev" ]; then
-        BASE="$kit"; echo "base: origin/$kit (the kit branch this branch was cut from; set BASE to override)"
+        BASE="$kit"; GUESSED=1; echo "base: origin/$kit (the kit branch this branch was cut from; set BASE to override)"
       fi
     fi
   fi
 fi
+# story #680: TARGET is what the branch will merge into, empty when BASE was only guessed, so no exemption rests on a guess.
+TARGET="$BASE"; [ "$GUESSED" = 0 ] || TARGET=""
 MARKERS='^(<<<<<<< |=======$|>>>>>>> )'
 CONVENTIONAL='^(feat|fix|docs|design|test|chore|refactor|style|perf|ci|build|release)(\(.+\))?: .+'
 failed=0
@@ -85,7 +88,7 @@ check_pr_size() {
   have_base pr-size || return 0
   local branch n
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ "$BASE" = main ]; then
+  if [ "$TARGET" = main ]; then
     case "$branch" in
       release/*) echo "skip pr-size: a release branch into main aggregates already-reviewed dev commits, not new review surface"; report pr-size 0; return 0 ;;
     esac
@@ -101,7 +104,9 @@ check_frontend_design() {
   local tmp rc
   tmp="$(mktemp)"
   git log "origin/$BASE..HEAD" --format=%B > "$tmp"
-  bash "$HERE/check_frontend_design.sh" --body-file "$tmp" --base "origin/$BASE" --repo .
+  local ref="origin/$BASE"
+  [ -n "$TARGET" ] || ref=$(git rev-parse "$ref")   # a guessed base goes in as a commit, so its name gives no skip
+  bash "$HERE/check_frontend_design.sh" --body-file "$tmp" --base "$ref" --repo .
   rc=$?
   rm -f "$tmp"
   report frontend-design "$rc"
@@ -149,7 +154,7 @@ check_tdd() {   # story #319 (A15): the commit log stands in for the PR body bef
   local tmp rc
   tmp="$(mktemp)"
   git log "origin/$BASE..HEAD" --format=%B > "$tmp"
-  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$BASE" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
+  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$TARGET" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
   rc=$?
   rm -f "$tmp"
   report tdd "$rc"
