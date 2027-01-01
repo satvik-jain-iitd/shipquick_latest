@@ -91,3 +91,14 @@ def test_s652_a_special_file_is_refused(tmp_path):
 def test_s652_a_name_cannot_fake_an_ok_line(tmp_path):
     r = run(tmp_path, ["a\npublish: ok.log", "é.log"], ["home.png"])
     assert r.returncode == 1 and "\npublish: ok" not in r.stdout and not r.stderr, r.stdout + r.stderr
+
+
+def test_s652_a_linked_subfolder_is_refused(tmp_path):
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private" / "page.png").write_text("x")
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "home.png").write_text("x")
+    (tmp_path / "out" / "sub").symlink_to(tmp_path / "private", target_is_directory=True)
+    (tmp_path / "publish.txt").write_text("home.png\n")
+    r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path / "out"), str(tmp_path / "publish.txt")], capture_output=True, text=True)
+    assert r.returncode == 1 and "'sub': a link" in r.stdout, r.stdout + r.stderr
