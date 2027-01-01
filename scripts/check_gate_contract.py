@@ -23,6 +23,7 @@ import change_map   # noqa: E402  (the kit's own reader, beside this file)
 import features     # noqa: E402
 
 KIT = "satvik-jain-iitd/shipquick_latest"   # the only repository a child may call for its checks
+POLICY = ".shipquick/required-checks.json"   # story #650: the jobs that must be green, per target branch
 
 
 class Refuse(Exception):
@@ -123,6 +124,26 @@ def flag_reader(read, repo, ref):
     return flag_on
 
 
+def required_for(text, branch):
+    """(jobs that must be success, the workflow of the run or None) for this target branch. A branch is never left out
+    without a word: list its jobs, or give `not_applicable` a reason."""
+    try:
+        data = json.loads(text)
+        entry = data["branches"][branch]
+        if data["version"] != 1 or set(data) != {"version", "branches"} or set(entry) - {"jobs", "workflow", "not_applicable"}:
+            raise ValueError
+        jobs, workflow, reason = entry.get("jobs", []), entry.get("workflow"), entry.get("not_applicable")
+        if not isinstance(jobs, list) or not all(isinstance(j, str) and j for j in jobs):
+            raise ValueError
+        if workflow is not None and not re.fullmatch(r"\.github/workflows/[\w.-]+\.ya?ml", workflow):
+            raise ValueError
+        if reason is None and not jobs or reason is not None and (jobs or workflow or not str(reason).strip()):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Refuse(f"{POLICY} cannot be read, or does not cover the branch {branch}")
+    return jobs, workflow
+
+
 def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=None, base_ref=None, base_sha=None):
     """The id of the run that proves the commit green. jobs_of(run_id, attempt) lists that attempt's jobs;
     read(repo, path, ref) gives a file's text, or None when it is not there."""
@@ -131,6 +152,17 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
     caller = read(repo, call, trusted_ref)
     pin = caller_pin(caller)
     path = call if pin else ".github/workflows/ci.yml"
+    kit_branch = re.search(r"^\s*kit_branch:\s*[\"']?([\w./-]+)", caller or "", re.M) if pin else None
+    rules_ref = kit_branch.group(1) if kit_branch else trusted_ref   # a split child keeps its rules on the kit branch
+    if event == "pull_request" and read(repo, POLICY, sha) != read(repo, POLICY, trusted_ref):
+        raise Refuse(f"the pull request changes {POLICY}: the owner reviews and merges it")
+    rules = read(repo, POLICY, rules_ref)
+    required, workflow = required_for(rules, base_ref if event == "pull_request" else branch) if rules is not None else ([], None)
+    if workflow:
+        child, path = pin, workflow
+        pin = caller_pin(read(repo, path, trusted_ref))
+        if child and not pin:
+            raise Refuse(f"{path} does not call ShipQuick's checks, so it cannot be the run that is judged")
     name = path.rsplit("/", 1)[1]
     text = read(repo, path, trusted_ref)
     if text is None:
@@ -173,9 +205,12 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
     for j in jobs:   # neutral is never a pass; anything unfinished or red refuses
         if j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"):
             raise Refuse(f"job {j.get('name')} is {j.get('conclusion') or j.get('status')}")
-    kit_branch = re.search(r"^\s*kit_branch:\s*[\"']?([\w./-]+)", caller or "", re.M) if pin else None
+    for want in required:
+        mine = [j for j in jobs if j.get("name") == want or str(j.get("name")).startswith(want + " (")]
+        if not mine or any(j.get("conclusion") != "success" for j in mine):
+            raise Refuse(f"job {want} is named in {POLICY} and is not success in run {run['id']}")
     area_on = area_reader(read, repo, trusted_ref, changed)
-    flag_on = flag_reader(read, repo, kit_branch.group(1) if kit_branch else trusted_ref)
+    flag_on = flag_reader(read, repo, rules_ref)
     for job, cond in jobs_of_workflow(text):
         full = prefix + job
         mine = [j for j in jobs if j.get("name") == full or str(j.get("name")).startswith(full + " (")]

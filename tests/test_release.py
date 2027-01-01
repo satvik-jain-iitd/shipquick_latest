@@ -19,6 +19,7 @@ echo "$*" >> "$FAKE_GH_LOG"
 case "$*" in
   *"/contents/.github/workflows/shipquick-call.yml?"*) [ -f .github/workflows/shipquick-call.yml ] && { cat .github/workflows/shipquick-call.yml; exit 0; }; echo "HTTP 404" >&2; exit 1 ;;
   *"/contents/.github/workflows/ci.yml?"*) printf 'on: push\\njobs:\\n  gate:\\n    if: always()\\n' ;;
+  *"/contents/.shipquick/required-checks.json?"*) echo "HTTP 404" >&2; exit 1 ;;   # story #650: no policy
   *"/contents/.github/workflows/checks.yml?"*) printf 'on: workflow_call\\njobs:\\n  gate:\\n    name: gate\\n' ;;
   *"/check-runs"*) echo '{"check_runs":[{"id":9,"name":"gate","conclusion":"success"}]}' ;;   # any workflow can post one
   *"/jobs"*) jq -c '.jobs[]' "$FAKE_GH_JSON" ;;
