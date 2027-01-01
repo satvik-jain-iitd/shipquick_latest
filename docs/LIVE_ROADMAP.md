@@ -24,7 +24,7 @@ Owner decision, 26 Oct 2026: a kit user may have no n8n and no server, so the ro
 - The token is the built-in `GITHUB_TOKEN`, so a project reads only itself. The calling job grants `contents: write`
   (to write the `roadmap` branch), `issues: read`, `pull-requests: read`, `checks: read` and `statuses: read` (the check state sets Doing or Review).
   No secret, no personal token.
-- Settings live in the project: `roadmap.json` with `title` and `vision` (the vision is one line, in words a stranger understands).
+- Settings live in the project: `roadmap.json` with `title` and `vision` (the vision is one line, in words a stranger understands). With no `roadmap.json` on the branch the job runs on, the page uses the repository name and says the vision is not set, and the log warns (story #698). A broken file still fails.
   ShipQuick holds no project names. A missing title or vision stops the run with a clear message.
 - The HTML page shows days and times in one timezone: `timezone` in the project settings passed to `render.js` `page()` (an IANA name such
   as `Europe/Berlin`), default `Asia/Kolkata`. The timeline groups closed stories by that close day.

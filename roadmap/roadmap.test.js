@@ -92,3 +92,25 @@ test('S84 an output file ending in .html gets the HTML page, not the Markdown on
   assert.ok(html.startsWith('<!doctype html>') && html.includes('<title>Kitchen roadmap</title>') && html.includes('Hot meals.'), html.slice(0, 200));
   assert.ok(html.includes(' UTC'), 'the timezone from roadmap.json reaches the page');
 });
+
+function cli(settings) {   // settings: the text of roadmap.json, or null for no file
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rm-')), out = path.join(dir, 'ROADMAP.md');
+  fs.writeFileSync(path.join(dir, 'resp.json'), JSON.stringify(RESP));
+  if (settings !== null) fs.writeFileSync(path.join(dir, 'roadmap.json'), settings);
+  const r = spawnSync('node', [path.join(__dirname, 'roadmap.js'), path.join(dir, 'resp.json'), path.join(dir, 'roadmap.json'), out], { encoding: 'utf8', env: { ...process.env, GITHUB_REPOSITORY: 'o/kitchen' } });
+  return { ...r, page: fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : null };
+}
+
+test('S519 a missing roadmap.json uses defaults and warns', () => {
+  const r = cli(null);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.page.startsWith('# kitchen roadmap') && r.page.includes('Vision not set'), r.page);
+  assert.match(r.stdout + r.stderr, /::warning::.*roadmap\.json/);
+});
+
+test('S519 a broken roadmap.json still fails', () => {
+  for (const bad of ['{ not json', 'null', JSON.stringify({ title: 'Kitchen' })]) {
+    const r = cli(bad);
+    assert.equal(r.status, 1, bad); assert.match(r.stderr, /roadmap\.json/); assert.equal(r.page, null);
+  }
+});
