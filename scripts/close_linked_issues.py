@@ -11,7 +11,7 @@ Usage:
 Rules:
 - Only a PR whose state is MERGED counts. Open or closed-unmerged: exit 1.
 - Merged into the default branch: nothing to do, GitHub did it.
-- Only issues linked by Closes/Fixes/Resolves #N. Never epics (label `epic`), features (title `Feature:`) or pull requests.
+- Only issues linked by Closes/Fixes/Resolves #N. Never epics (label `epic`), features (label `feature`, title `Feature:` or `[Feature]`) or pull requests.
 - Already closed issues are skipped, so the same command is safe to run again.
 - A link that cannot be read or closed is named as `closure pending`, the others still close, and the exit code is 1.
 """
@@ -61,12 +61,13 @@ def main() -> int:
         except subprocess.CalledProcessError:
             pending.append(n)
             continue
-        labels = {l["name"] for l in info["labels"]}
+        labels = {l["name"].lower() for l in info["labels"]}
+        title = info.get("title", "").lower()
         if "epic" in labels:
             skipped.append((n, "epic, never closed by a PR"))
-        elif info.get("title", "").startswith("Feature:"):
+        elif "feature" in labels or title.startswith(("feature:", "[feature]")):
             skipped.append((n, "feature, never closed by a PR"))
-        elif "/pull/" in info.get("url", ""):
+        elif re.search(r"/pull/\d+$", info.get("url", "")):
             skipped.append((n, "a pull request, not an issue"))
         elif info["state"] != "OPEN":
             skipped.append((n, f"already {info['state'].lower()}"))

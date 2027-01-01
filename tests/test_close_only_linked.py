@@ -22,11 +22,17 @@ def test_s676_a_failed_close_is_reported_pending_and_the_retry_closes_once(tmp_p
 
 
 def test_s676_epics_features_and_pull_requests_are_never_closed(tmp_path):
-    issues = {"1": issue(labels=["epic"]), "2": {**issue(), "title": "Feature: A1"},
-              "3": {**issue(), "url": "https://github.com/o/r/pull/3"}, "4": issue(labels=["bug"])}
-    proc, calls = run(tmp_path, merged("Closes #1\nCloses #2\nCloses #3\nCloses #4", issues), "--yes")
-    assert proc.returncode == 0 and closes(calls) == ["4"], proc.stdout + proc.stderr
+    issues = {"1": issue(labels=["Epic"]), "2": {**issue(), "title": "feature: A1"}, "3": {**issue(), "title": "[Feature] A2"},
+              "4": issue(labels=["Feature"]), "5": {**issue(), "url": "https://github.com/o/r/pull/5"},
+              "6": {**issue(labels=["bug"]), "url": "https://github.com/o/pull/issues/6"}}   # a repo named `pull`
+    proc, calls = run(tmp_path, merged("\n".join(f"Closes #{n}" for n in issues), issues), "--yes")
+    assert proc.returncode == 0 and closes(calls) == ["6"], proc.stdout + proc.stderr
     assert "feature" in proc.stdout and "pull request" in proc.stdout, proc.stdout
+
+
+def test_s676_a_dry_run_with_an_unreadable_link_closes_nothing(tmp_path):
+    proc, calls = run(tmp_path, merged("Closes #9\nCloses #4", {"4": issue()}))
+    assert proc.returncode == 1 and closes(calls) == [] and "closure pending: #9" in proc.stderr, proc.stderr
 
 
 def test_s676_a_missing_issue_does_not_stop_the_others(tmp_path):
