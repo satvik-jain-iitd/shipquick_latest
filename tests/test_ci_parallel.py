@@ -25,7 +25,7 @@ def run_line():
 
 
 def test_the_test_job_runs_the_whole_suite_with_workers():
-    assert run_line() == "pytest -n 4 --tb=short --durations=25"   # no path, no -k, no -m: nothing is left out
+    assert run_line() == "pytest -n 4 --dist worksteal --tb=short --durations=10"   # no path, no -k, no -m: nothing is left out
     install = step("Install dependencies")["run"]
     assert re.search(r"pytest-xdist==\d+\.\d+\.\d+ execnet==\d+\.\d+\.\d+", install), install
 
