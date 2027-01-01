@@ -364,3 +364,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Made the merge gate refuse a hold label, a standing change request and a head behind its base, tests first (SQ-SIM A02) | story #655 | asked: yes to stories 655, 676 |
 | - | 2027-01-01 | shipquick-dev | Made the Design learnings board start a new column instead of passing the size cap, tests first (feedback #512) | story #697 | none |
 | - | 2027-01-01 | shipquick-dev | Added a publish check that lets only named synthetic pictures out, and the rule for live data, tests first (SQ-SIM E06) | story #652 | asked: yes to stories 652, 697, 698, 680 |
+| - | 2027-01-01 | shipquick-dev | Made the roadmap job run with defaults and a warning when roadmap.json is missing, tests first (feedback #519) | story #698 | none |
