@@ -355,3 +355,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Wrote the first-adoption commands and a test that runs them on an empty child (SQ-SIM D01) | story #649 | none |
 | - | 2027-01-01 | shipquick-dev | Bound the gate's merge to the checked head commit, two tests first (SQ-SIM A01) | story #651 | asked: yes to stories 651, 650, 653, 649, 662 |
 | - | 2027-01-01 | shipquick-dev | Made docs/MODES.md the one source for who merges; removed the owner-relay copies (SQ-SIM C01) | story #662 | none |
+| - | 2027-01-01 | shipquick-dev | Added the missing control files to the protected list, with a test matrix (SQ-SIM A06) | story #653 | none |

@@ -55,3 +55,15 @@ scripts/features*
 scripts/adopt_files.txt
 # story #590: the kit's CI runs it from the pull request's tree to read the base branch's reviewer list
 scripts/roles.py
+# story #653: the rest of the files that steer a check, a hook or an agent
+# .gitmodules says where the kit is cloned from
+.gitmodules
+CODEOWNERS
+.github/CODEOWNERS
+.github/actions/*
+plugin/hooks/*
+.claude/commands/*
+# a rule file in any folder, not only at the top
+*/CLAUDE.md
+# its link rule decides which stories the gates read and close
+scripts/close_linked_issues.py
