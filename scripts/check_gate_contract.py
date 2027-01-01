@@ -144,6 +144,10 @@ def visual_rules(visual, named):
         job_list(visual[key])
     if set(visual["jobs"]) - set(named):
         raise ValueError
+    for g in visual["guard"]:   # a plain repo path: anything that could never match a changed file is refused
+        parts = (g[:-1] if g.endswith("/") else g).split("/")
+        if g != g.strip() or set(g) & set("*?[\\") or {"", ".", ".."} & set(parts):
+            raise ValueError
     return visual
 
 
@@ -170,11 +174,16 @@ def required_for(text, branch):
             second = also["workflow"], job_list(also["jobs"])
         jobs = job_list(entry["jobs"]) if "jobs" in entry else []
         named = jobs + (second[1] if second else [])
-        if not named:
-            raise ValueError
         return jobs, second, visual_rules(entry["visual"], named) if "visual" in entry else None
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Refuse(f"{POLICY} cannot be read, or does not cover the branch {branch}")
+
+
+def is_there(read, repo, path, ref):
+    try:
+        return read(repo, path, ref) is not None
+    except ValueError:   # a picture is not text, but it is there
+        return True
 
 
 def check_visual(visual, read, repo, sha, trusted_ref, changed):
@@ -184,11 +193,16 @@ def check_visual(visual, read, repo, sha, trusted_ref, changed):
     except Exception:
         raise Refuse("cannot read the changed files, so the visual guard cannot be checked")
     for guard in visual["guard"]:
-        hit = next((p for p in paths if p == guard or guard.endswith("/") and p.startswith(guard)), None)
+        name = guard.rstrip("/")
+        if not is_there(read, repo, name, trusted_ref):
+            raise Refuse(f"the guard entry {guard} of {POLICY} is not there at the base, so it guards nothing")
+        low = name.casefold()
+        hit = next((p for p in paths if p.casefold() == low or p.casefold().startswith(low + "/")), None)
         if hit:
             raise Refuse(f"{hit} is a guarded visual file: the owner reviews and merges it")
     lists = [t for t in (read(repo, "docs/screens.txt", ref) for ref in (trusted_ref, sha)) if t is not None]
-    screens = {l.strip() for t in lists for l in t.splitlines() if l.strip() and not l.strip().startswith("#")}
+    # a line is `name | path | viewport | setup step` (docs/SCREENS.md); the first column is the screen
+    screens = {l.split("|")[0].strip() for t in lists for l in t.split("\n") if l.strip() and not l.strip().startswith("#")}
     if not screens:
         raise Refuse("docs/screens.txt lists no screen, so the replacement has no inventory to cover")
     missing = sorted(screens - set(visual["covers"]))

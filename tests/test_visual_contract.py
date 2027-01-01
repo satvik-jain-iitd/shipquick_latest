@@ -12,6 +12,7 @@ LIST = "# screens\nHome\nCart\n"
 def src(visual=GOOD, entry=None, screens=LIST):
     entry = entry if entry is not None else {"jobs": ["browser"], "visual": visual}
     s = with_policy(policy({"dev": entry}))
+    s = {**s, (REPO, "docs/look.spec.ts", BASE): "test", (REPO, "docs/baselines", BASE): "[]"}
     if screens is not None:
         s = {**s, (REPO, SCREENS, BASE): screens, (REPO, SCREENS, SHA): screens}
     return s
@@ -70,3 +71,32 @@ def test_s657_an_unreadable_list_of_changed_files_is_refused():
     with pytest.raises(gc.Refuse, match="changed"):
         gc.verify([run()], lambda i, n: [*GREEN, job("browser")], lambda r, p, ref: source.get((r, p, ref)), changed=broken,
                   repo=REPO, sha=SHA, event="pull_request", pr=7, base_ref="dev", base_sha=BASE)
+
+
+@pytest.mark.parametrize("entry", ["./docs/baselines/", "/docs/baselines/", "docs/baselines//", "docs/../docs/baselines/",
+                                   "docs\\baselines\\", "docs/baselines/ ", "*.png", "docs/baselines/*.png", "docs/[ab]", "/", " ", "."])
+def test_s657_a_guard_entry_that_can_never_match_is_refused(entry):
+    no("required-checks", src({**GOOD, "guard": [entry]}))
+
+
+@pytest.mark.parametrize("guard", ["docs/baselines", "docs/baselines/"])
+def test_s657_a_folder_guard_holds_with_or_without_the_end_slash(guard):
+    source = src({**GOOD, "guard": [guard]})
+    no("owner", source, changed=("docs/baselines/home.png",))
+    no("owner", source, changed=("docs/Baselines/home.png",))
+    assert merge(source, changed=("docs/baselines-old.md",)) == 1
+
+
+def test_s657_a_guard_that_names_nothing_at_the_base_is_refused():
+    no("not there", src({**GOOD, "guard": ["docs/baselnes/"]}))
+
+
+def test_s657_a_real_screens_line_is_read_by_its_name():
+    assert merge(src(screens="# c\nHome | /customer/ | 412x915 | home\nCart|/c/|1x1|cart\n")) == 1
+    no("Cart", src(screens="Home | /a | 1x1 | h\nCart | /c | 1x1 | c\n", visual={**GOOD, "covers": ["Home"]}))
+    no("cart", src(screens="Home\ncart\n"))
+    no("Home", src(screens="Home\u2028Cart\n"))
+
+
+def test_s657_a_screen_the_pull_request_adds_must_be_covered():
+    no("Checkout", {**src(), (REPO, SCREENS, SHA): LIST + "Checkout | /k | 1x1 | k\n"})
