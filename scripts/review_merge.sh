@@ -15,7 +15,7 @@
 #   or SKIPPED" loop above cannot be trusted alone, since a PR that deletes a job from its own caller never produces a bad result for that job, it simply
 #   has none. And no PR may touch a path in scripts/protected_paths.txt (CI config, lint baselines, path lists a check reads its own rules from) -- those
 #   are refused outright in auto mode, "protected path, owner merges", so a check's own rules can never be loosened by the PR that check is judging.
-# Then it merges, using the review account's own token (never switch the active gh account), and closes the story issues
+# Then it merges only the commit it checked (--match-head-commit, story #651), using the review account's own token (never switch the active gh account), and closes the story issues
 # the PR links (`Closes #n`) with scripts/close_linked_issues.py, because GitHub closes them only for a merge into the default branch. Needs git, gh, jq and python3.
 # The merge method (story #87): --method squash|rebase|merge wins; with no flag it squashes when the base branch requires linear history
 # (GoServe dev, documents and staging refuse a merge commit), and otherwise makes a merge commit as before.
@@ -273,7 +273,9 @@ if [ -z "$method" ]; then   # no flag: read the base branch's own setting (the r
   linear=$(GH_TOKEN="$token" gh api "repos/$repo/branches/$(field .baseRefName)/protection" --jq '.required_linear_history.enabled' 2>/dev/null || true)
   [ "$linear" = true ] && method=squash || method=merge
 fi
-GH_TOKEN="$token" gh pr merge "$pr" -R "$repo" "--$method" || { echo "merge failed" >&2; exit 1; }
+# story #651: merge only the head checked above; GitHub refuses when the branch has moved since the read
+GH_TOKEN="$token" gh pr merge "$pr" -R "$repo" "--$method" --match-head-commit "$(field .headRefOid)" \
+  || { echo "merge failed: if the head moved, it needs a fresh review and CI on the new commit" >&2; exit 1; }
 echo "merged #$pr in $repo"
 # The merge cannot be undone, so a failure here is not a refusal: say what to run, and exit 4.
 GH_TOKEN="$token" GH_REPO="$repo" python3 "$HERE/close_linked_issues.py" "$pr" --yes || { echo "merged #$pr, but closing its issues failed: run  GH_REPO=$repo python3 scripts/close_linked_issues.py $pr --yes" >&2; exit 4; }

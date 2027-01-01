@@ -56,7 +56,7 @@ borrow the other account's token.
 `scripts/review_merge.sh <pr> [owner/repo]` is the only way an agent merges. It refuses, and says which rule, unless all of these hold:
 1. The mode is `auto`.
 2. The pull request is open, not a draft, and has no conflicts.
-3. `satvik-jain-iitd` approved the latest commit. An approval of an older commit, or a later request for changes, does not count.
+3. `satvik-jain-iitd` approved the latest commit. An approval of an older commit, or a later request for changes, does not count. The merge is bound to that commit (`--match-head-commit`, story #651): a push after the checks makes the merge fail, and the new commit needs its own review and CI.
 4. No review thread is unresolved.
 5. Every check is `SUCCESS` (`SKIPPED` and `NEUTRAL` count as passed, the way GitHub counts them). No checks at all is a refusal.
 6. The body has `Closes #n` (or Fixes, Resolves), by the same rule as CI. Release, sync (`chore:`) and Dependabot pull requests are exempt.
