@@ -50,9 +50,21 @@ ${next || 'Nothing is queued.'}
 `;
 }
 
+// No file at all (a code-only default branch, story #698): defaults and a warning, so the page keeps updating.
+// A file that is there but broken still fails: someone wrote it and expects it to be used.
+function readSettings(file, env) {
+  let settings;
+  try { settings = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`${file}: cannot read roadmap.json (${e.message})`);
+    console.error(`::warning::${file} is missing: using default title and vision. Add roadmap.json to this branch.`);
+    return { title: (env.GITHUB_REPOSITORY || '').split('/').pop() || 'Project', vision: 'Vision not set. Add roadmap.json with a title and a vision line.' };
+  }
+  for (const f of ['title', 'vision']) if (typeof settings?.[f] !== 'string' || !settings[f].trim()) throw new Error(`${file}: "${f}" is missing. roadmap.json needs a title and a vision line.`);
+  return settings;
+}
+
 function run(respFile, settingsFile, outFile, env) {
-  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-  for (const f of ['title', 'vision']) if (typeof settings[f] !== 'string' || !settings[f].trim()) throw new Error(`${settingsFile}: "${f}" is missing. roadmap.json needs a title and a vision line.`);
+  const settings = readSettings(settingsFile, env || process.env);
   const resp = JSON.parse(fs.readFileSync(respFile, 'utf8'));
   const text = /\.html$/.test(outFile || '') ? page(resp, { title: settings.title, vision: settings.vision, timezone: settings.timezone }, new Date())   // the HTML page has a clock: the time it was made
     : markdown(resp, { title: settings.title, vision: settings.vision, repo: (env || process.env).GITHUB_REPOSITORY });
