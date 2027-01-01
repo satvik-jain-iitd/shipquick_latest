@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-COPIES = ["CLAUDE.md", "plugin/rules-dense.md", "docs/TEAM_PROTOCOL.md", "README.md", "docs/development-flow.md"]
+COPIES = ["CLAUDE.md", "plugin/rules-dense.md", "docs/TEAM_PROTOCOL.md", "README.md", "docs/development-flow.md", "docs/PLAN.md"]
 
 
 def read(name):
@@ -24,7 +24,7 @@ def test_s662_every_copy_names_the_same_merger_for_each_mode():
         text = read(name)
         assert "docs/MODES.md" in text, f"{name} does not point to the one source"
         for old in ("The owner merges in the GitHub UI. No agent merges unless", "Owner merges the pull request", "Only the owner merges.",
-                    "**The owner merges.**", "gates → owner merges"):
+                    "**The owner merges.**", "gates → owner merges", "The owner merges.", "merged by Claude after CI"):
             assert old not in text, f"{name} still says the owner always merges: {old!r}"
 
 
