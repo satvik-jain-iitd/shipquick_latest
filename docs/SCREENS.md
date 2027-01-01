@@ -173,14 +173,14 @@ A test tool takes its own picture when a step fails. That picture can show a rea
 
 - A run that reads live data publishes nothing to a public place. Keep its output private, with a short keep time.
 - A public branch, page or artifact gets only files a flow named, made from made-up data.
-- Videos, logs and traces are never published to a public place.
+- Videos, logs and traces are never published to a public place. The check knows them by extension only.
 - Run this as the last step before the publish, and publish only when it exits 0:
 
 ```bash
 python3 knowledge/shipquick_latest/scripts/check_publish.py screens-out docs/publish.txt
 ```
 
-`docs/publish.txt` holds one exact file name per line. There are no wildcards. Adding a name says its data is made up.
+`docs/publish.txt` holds one exact file name per line. There are no wildcards, and `#` starts a comment only at the start of a line. Adding a name says its data is made up.
 
 Limits: the check reads names and file types, never the picture. It protects only the jobs that call it.
 Data that is already public is a separate matter for the owner.

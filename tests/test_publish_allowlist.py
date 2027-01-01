@@ -1,4 +1,5 @@
 """Story #652: only named, synthetic pictures may leave CI for a public place. Made-up file names, no real data."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -58,3 +59,35 @@ def test_s652_a_missing_folder_refuses(tmp_path):
     (tmp_path / "publish.txt").write_text("home.png\n")
     r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path / "nope"), str(tmp_path / "publish.txt")], capture_output=True, text=True)
     assert r.returncode == 1, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("locked", ["sub", "."], ids=["subfolder", "top-folder"])
+def test_s652_an_unreadable_folder_refuses(tmp_path, locked):
+    out = tmp_path / "out"
+    (out / "sub").mkdir(parents=True)
+    (out / "home.png").write_text("x")
+    (out / "sub" / "secret.log").write_text("x")
+    (tmp_path / "publish.txt").write_text("home.png\n")
+    (out / locked).chmod(0)
+    try:
+        r = subprocess.run([sys.executable, str(SCRIPT), str(out), str(tmp_path / "publish.txt")], capture_output=True, text=True)
+    finally:
+        (out / locked).chmod(0o755)
+    assert r.returncode == 1 and "cannot tell" in r.stdout, r.stdout + r.stderr
+
+
+def test_s652_an_empty_folder_refuses(tmp_path):
+    assert run(tmp_path, [], ["home.png"]).returncode == 1
+
+
+def test_s652_a_special_file_is_refused(tmp_path):
+    (tmp_path / "out").mkdir()
+    os.mkfifo(tmp_path / "out" / "home.png")
+    (tmp_path / "publish.txt").write_text("home.png\n")
+    r = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path / "out"), str(tmp_path / "publish.txt")], capture_output=True, text=True)
+    assert r.returncode == 1 and "not a plain file" in r.stdout, r.stdout + r.stderr
+
+
+def test_s652_a_name_cannot_fake_an_ok_line(tmp_path):
+    r = run(tmp_path, ["a\npublish: ok.log", "é.log"], ["home.png"])
+    assert r.returncode == 1 and "\npublish: ok" not in r.stdout and not r.stderr, r.stdout + r.stderr
