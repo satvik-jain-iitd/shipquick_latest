@@ -153,3 +153,50 @@ def test_s658_a_kit_branch_named_main_works(child, gh):
         commit(child, str(call.relative_to(child)), LIST if branch == "main" else FEATURES)
     r = adopt(child, "--check", env=gh)
     assert r.returncode == 0 and f"{FEATURES} differs from main on purpose" in r.stdout, (r.stdout, r.stderr)
+
+
+def test_s658_a_listed_file_that_is_missing_fails(child, gh):
+    split(child, listing(FEATURES))
+    git(child, "rm", "-q", FEATURES)
+    git(child, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "x")
+    r = adopt(child, "--check", env=gh)
+    assert r.returncode == 1 and f"gate file {FEATURES} is not on main" in r.stdout, r.stdout
+
+
+def bad_list_on_dev(child):
+    rule24_child(child)
+    git(child, "checkout", "-q", "dev")
+    (child / LIST).parent.mkdir(exist_ok=True)
+    (child / LIST).write_text("not json", encoding="utf-8")
+    commit(child, LIST)
+    git(child, "checkout", "-q", "main")
+
+
+def test_s658_a_bad_list_alone_fails_a_code_branch(child, gh):
+    bad_list_on_dev(child)
+    r = adopt(child, "--check", env=gh)
+    assert r.returncode == 1 and "branch-overrides.json" in r.stdout and "differs" not in r.stdout, r.stdout
+
+
+def test_s658_gate_files_with_a_bad_list_writes_nothing(child, gh):
+    split(child, "not json")
+    before = (child / FEATURES).read_text(encoding="utf-8")
+    r = adopt(child, "--gate-files")
+    assert r.returncode == 2 and "Nothing was written" in r.stderr, (r.stdout, r.stderr)
+    assert (child / FEATURES).read_text(encoding="utf-8") == before
+    assert git(child, "diff", "--cached", "--name-only").strip() == ""
+
+
+def test_s658_a_listed_hook_file_that_is_not_yaml_fails(child, gh):
+    r = adopt(split(child, listing(HOOKS), differ=HOOKS, body="repos: [\n# check_local.sh id: shipquick-kit\n"), "--check", env=gh)
+    assert r.returncode == 1 and "cannot be read as a hook config" in r.stdout, r.stdout
+
+
+def test_s658_a_kit_copy_with_no_shipquick_hooks_fails(child, gh):
+    split(child, listing(HOOKS), differ=HOOKS)
+    git(child, "checkout", "-q", "dev")
+    (child / HOOKS).write_text("repos: []\n", encoding="utf-8")
+    commit(child, HOOKS)
+    git(child, "checkout", "-q", "main")
+    r = adopt(child, "--check", env=gh)
+    assert r.returncode == 1 and "no ShipQuick hooks to compare with" in r.stdout, r.stdout

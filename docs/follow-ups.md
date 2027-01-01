@@ -58,3 +58,8 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | `scripts/preflight.py`: `read_file` puts the branch name unquoted in `?ref=`. | Review of PR #714. | coder | open |
 | 2027-01-02 | `scripts/preflight.py`: the order is by name. It does not know if one check must go on before another. | Review of PR #714. | coder | open |
 | 2027-01-02 | The kit pin check of `adopt.sh --check` passes a kit folder with no `.git`, a dirty checkout at the pin and a staged pin on the kit branch. A listed file that is on disk but not tracked counts as there. | Review of PR #715. | coder | open |
+| 2027-01-02 | A bad override list on a bump commit is not red when HEAD is detached or the commit is on a second origin branch. Check the list at HEAD whenever HEAD has one. | Review of PR #715. | coder | open |
+| 2027-01-02 | A listed hook file may drop `session-trailer`. Protect every hook whose entry runs a kit script. | Review of PR #715. | coder | open |
+| 2027-01-02 | The override list as a symlink is read. Refuse a blob that is not a plain file. | Review of PR #715. | coder | open |
+| 2027-01-02 | `adopt.sh --check` can say adopted for a hook config that pre-commit refuses (`pass_filenames: 0`). It blocks commits, so it fails closed. | Review of PR #715. | coder | open |
+| 2027-01-02 | With PyYAML missing the hook check says ImportError and not what to install. | Review of PR #715. | coder | open |
