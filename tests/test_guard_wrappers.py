@@ -24,7 +24,8 @@ ORDINARY = [
     "env -i PATH=/bin git push origin feat/x",
     "env -u PRE_COMMIT_ALLOW_NO_CONFIG git commit -m x",
     "env | grep git",
-    "env -S 'git status'",
+    "env -P /bin git status",
+    "env " * 19 + "git status",
     "env -u git ls",
     'echo "env -i git commit --no-verify"',
 ]
@@ -97,6 +98,13 @@ UNSURE = [
     "env -u X -- git commit -n",
     "GIT_CONFIG_KEY_0=core.hooksPath env git commit -m x",
     "env -u A git commit -n",
+    "env -S '-i git commit -n'",
+    "env -S 'A=1;2 git commit -n'",
+    "env -S 'git status'",
+    "env -- -x=2 git commit -n",
+    "env A=1 -x=2 git commit -n",
+    "env -- -x=2 PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m x",
+    "env " * 20 + "git status",
 ]
 
 

@@ -26,9 +26,9 @@ ASSIGNERS = {"export", "env", "declare", "typeset"}
 # Story #680: `env` is read only in forms that mean the same on macOS and GNU. Anything else is blocked,
 # because a guess about which word is the command is how a bypass gets through.
 ENV_FLAGS = "i0v"
-ENV_SHORT_VALUE = "uCPS"   # the value is the rest of the cluster, or the next word
+ENV_SHORT_VALUE = "uCP"    # the value is the rest of the cluster, or the next word
 ENV_LONG = ("--ignore-environment", "--null", "--debug", "--help", "--version")
-ENV_LONG_WITH_EQUALS = ("--unset=", "--chdir=", "--split-string=")
+ENV_LONG_WITH_EQUALS = ("--unset=", "--chdir=")
 ENV_LIMIT = 20             # more `env` words than this is not a real command, and the hook has 5 seconds
 
 
@@ -43,35 +43,28 @@ def unwrap_env(seg):
             return head + seg, None
         head += seg[:i]
         i += 1
-        split = []   # the words a -S value turns into
-        while i < len(seg) and seg[i].startswith("-") and not split:
+        while i < len(seg) and seg[i].startswith("-"):
             opt = seg[i]
             i += 1
-            value = None
             if opt == "--":
                 break
             if opt.startswith("--"):
-                if opt.startswith("--split-string="):
-                    value = opt.split("=", 1)[1]
-                elif opt not in ENV_LONG and not opt.startswith(ENV_LONG_WITH_EQUALS):
+                if opt not in ENV_LONG and not opt.startswith(ENV_LONG_WITH_EQUALS):
                     return None, f"env option {opt} cannot be read for sure"
-            else:
-                for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX, -iS'cmd'
-                    if letter in ENV_FLAGS:
-                        continue
-                    if letter not in ENV_SHORT_VALUE:
-                        return None, f"env option {opt} cannot be read for sure"
-                    word = opt[at + 1:]
-                    if not word and i < len(seg):
-                        word = seg[i]
-                        i += 1
-                    value = word if letter == "S" else None
-                    break
-            if value is not None:
-                if "\\" in value or "$" in value:
-                    return None, "env -S with \\ or $ cannot be read for sure"
-                split = tokens_of(value)
-        seg = split + seg[i:]
+                continue
+            for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX
+                if letter in ENV_FLAGS:
+                    continue
+                if letter not in ENV_SHORT_VALUE:   # -S too: env splits its value by rules of its own
+                    return None, f"env option {opt} cannot be read for sure"
+                if not opt[at + 1:]:
+                    i += 1
+                break
+        while i < len(seg) and "=" in seg[i]:   # after the options every word with = is an assignment
+            if not seg[i].startswith("-"):
+                head.append(seg[i])
+            i += 1
+        seg = seg[i:]
     return None, "too many env words to read"
 
 
