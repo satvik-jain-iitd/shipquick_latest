@@ -155,3 +155,9 @@ def test_s680_a_guessed_main_gives_no_size_or_design_exemption(tmp_path):
 def test_s680_a_base_of_main_set_by_hand_keeps_both_exemptions(tmp_path):
     r = local_env(release_branch_with_many_files(tmp_path), "pr-size", "frontend-design", BASE="main")
     assert "skip pr-size" in r.stdout and "base or head is main" in r.stdout, r.stdout + r.stderr
+
+
+def test_s680_an_attached_path_value_is_read():
+    """Story #704: `-P/bin` is one word, so the next word is still the command."""
+    assert run_guard("env -P/bin git status").returncode == 0
+    assert run_guard("env -P/bin git commit -n -m x").returncode == 2

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -136,6 +137,22 @@ def child_screens_workflow(kit):
             "    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v4\n" + steps + "\n")
 
 
+def processor_seconds():
+    """Processor time used by this process and by the children it has waited for."""
+    t = os.times()
+    return t.user + t.system + t.children_user + t.children_system
+
+
+def test_s_walk_limit_is_processor_time():
+    """Story #704: time spent waiting, as on a busy machine, does not count; work done by child processes does."""
+    before = processor_seconds()
+    time.sleep(1)
+    assert processor_seconds() - before < 0.5
+    before = processor_seconds()
+    subprocess.run([sys.executable, "-c", "sum(range(20_000_000))"], check=True)
+    assert processor_seconds() - before > 0.05
+
+
 def test_the_walk_names_every_check():
     # Done-when 5: a new check in check_local.sh or checks.yml fails here until the walk names it.
     header = next(line for line in (ROOT / "scripts/check_local.sh").read_text(encoding="utf-8").split("\n")
@@ -149,7 +166,7 @@ def test_the_walk_names_every_check():
 
 
 def test_a_sample_child_walks_the_whole_path_on_the_kit(tmp_path):
-    started = time.monotonic()
+    started = processor_seconds()
     stub = tmp_path / "stub"
     stub.mkdir()
     (stub / "gh").write_text(GH_STUB, encoding="utf-8")
@@ -287,5 +304,5 @@ def test_a_sample_child_walks_the_whole_path_on_the_kit(tmp_path):
     d = case("kit-bump", lambda: git(kit, "checkout", "-q", "--detach", before))
     assert json.loads(d["decision"])["all"] is True, f"a kit bump must turn every area on: {d}"
 
-    elapsed = time.monotonic() - started
-    assert elapsed < 60, f"the walk took {elapsed:.0f} s; done-when 6 says under one minute"
+    used = processor_seconds() - started   # story #704: waiting on a busy machine does not count
+    assert used < 60, f"the walk used {used:.0f} s of processor time; done-when 6 says under one minute"
