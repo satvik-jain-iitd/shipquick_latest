@@ -26,7 +26,13 @@ elif a[:2] == ["api", "repos/{owner}/{repo}"]:
 elif a[:2] == ["pr", "view"]:
     print(json.dumps(fx["pr"]))
 elif a[:2] == ["issue", "view"]:
+    if a[2] not in fx["issues"]:   # as real gh does for a number that is no issue
+        sys.stderr.write("GraphQL: Could not resolve to an issue"); sys.exit(1)
     print(json.dumps(fx["issues"][a[2]]))
+elif a[:2] == ["issue", "close"] and a[2] == fx.get("fail_once"):   # story #676: fails one time only
+    mark = os.environ["FAKE_GH_CALLS"] + ".failed"
+    if not os.path.exists(mark):
+        open(mark, "w").close(); sys.exit(1)
 """
 
 
