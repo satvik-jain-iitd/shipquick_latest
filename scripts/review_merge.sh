@@ -5,6 +5,7 @@
 #   (read from GitHub, never the local checkout -- story #122's lesson) says who may author and who may approve: the
 #   PR author is a coder account, and a reviewer account other than the author approved the latest commit (story #140,
 #   the #114 case: a PR the reviewer account itself opened is never merged through this script);
+#   story #655: no do-not-merge or hold label, no standing change request, and the head is not behind its base;
 #   no review thread is unresolved; every check is SUCCESS (SKIPPED and NEUTRAL count as passed, as on GitHub); the body has `Closes #n` by the same rule as CI (scripts/check_closes.py: release:, chore: and Dependabot pull requests are exempt);
 #   and, only when the base branch is main: the PR's own repo's CLAUDE.md (read from GitHub, not the local checkout, which may be a different repo) must be
 #   readable or the merge refuses outright; if it has a filled "Dev link:" line (scripts/has_dev_link.sh) the body also needs a followable "## UAT on dev"
@@ -41,7 +42,7 @@ mode=$("$HERE/mode.sh" get 2>/dev/null) || refuse "mode is not set (ask the owne
 [ "$mode" = auto ] || refuse "mode is $mode (only auto merges)"
 
 repo="${2:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
-json=$(gh pr view "$pr" -R "$repo" --json state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid,title,author,body,reviews,statusCheckRollup) || refuse "cannot read pull request $pr"
+json=$(gh pr view "$pr" -R "$repo" --json state,isDraft,mergeable,baseRefName,baseRefOid,headRefOid,title,author,body,labels,reviews,statusCheckRollup) || refuse "cannot read pull request $pr"
 field() { jq -r "$1" <<<"$json"; }
 
 # story #425: the `merge-gate` feature, read as committed on the PR's base branch (never this checkout, which a PR could
@@ -55,6 +56,9 @@ esac
 
 { [ "$(field .state)" = OPEN ] && [ "$(field .isDraft)" = false ]; } || refuse "pull request is not open, or is a draft"
 [ "$(field .mergeable)" != CONFLICTING ] || refuse "pull request has conflicts"
+# story #655: a hold stops the merge (an objection and a stale base are checked below).
+held=$(jq -r '[.labels[]?.name | select(ascii_downcase as $n | $n == "do-not-merge" or $n == "hold")][0] // ""' <<<"$json")
+[ -z "$held" ] || refuse "pull request is held by the label $held (remove it when the hold is over)"
 
 # story #140: who may author and who may approve come from the PR's OWN repo's .shipquick/roles.yml,
 # read from GitHub (never the local checkout -- story #122's lesson), not a name hardcoded here.
@@ -89,6 +93,11 @@ reviewer_account=$(jq -r --arg revs "$reviewers" --arg author "$author" --arg he
   | if length > 0 then .[0].author.login else "" end
 ' <<<"$json")
 [ -n "$reviewer_account" ] || refuse "not approved by a reviewer account (other than the author, $author) on the latest commit"
+
+# story #655: any account's standing change request, the owner's too, stops the merge.
+objector=$(jq -r '[.reviews[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
+  | group_by(.author.login) | map(last) | map(select(.state == "CHANGES_REQUESTED"))[0].author.login // ""' <<<"$json")
+[ -z "$objector" ] || refuse "$objector asked for changes and has not approved or been dismissed since"
 
 # story #318 (A4b): the approving review must say what it decided and what it did not check. Both are whole lines.
 approval_body=$(jq -r --arg r "$reviewer_account" --arg head "$(field .headRefOid)" \
@@ -273,6 +282,10 @@ if [ -z "$method" ]; then   # no flag: read the base branch's own setting (the r
   linear=$(GH_TOKEN="$token" gh api "repos/$repo/branches/$(field .baseRefName)/protection" --jq '.required_linear_history.enabled' 2>/dev/null || true)
   [ "$linear" = true ] && method=squash || method=merge
 fi
+# story #655: read the base branch as it is now, last, right before the merge.
+behind=$(gh api "repos/$repo/compare/$(field .baseRefName)...$(field .headRefOid)" --jq .behind_by 2>/dev/null) || behind=""
+[[ "$behind" =~ ^[0-9]+$ ]] || refuse "cannot tell whether the head is up to date with $(field .baseRefName)"
+[ "$behind" = 0 ] || refuse "the head is $behind commit(s) behind $(field .baseRefName): merge it in, then the new commit needs its own checks and review"
 # story #651: merge only the head checked above; GitHub refuses when the branch has moved since the read
 GH_TOKEN="$token" gh pr merge "$pr" -R "$repo" "--$method" --match-head-commit "$(field .headRefOid)" \
   || { echo "merge failed: if the head moved, it needs a fresh review and CI on the new commit" >&2; exit 1; }

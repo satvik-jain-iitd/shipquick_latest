@@ -63,6 +63,8 @@ case "$1" in
            [ -f "$STUB_DIR/caller_b64" ] && { cat "$STUB_DIR/caller_b64"; exit 0; }; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
          *contents/docs/screens.txt*)
            [ -f "$STUB_DIR/screens_b64" ] && { cat "$STUB_DIR/screens_b64"; exit 0; }; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+         *compare/*)
+           [ -f "$STUB_DIR/behind" ] && { cat "$STUB_DIR/behind"; exit 0; }; echo 0; exit 0 ;;
          *pulls/*/commits*)
            [ -f "$STUB_DIR/commits.json" ] && { cat "$STUB_DIR/commits.json"; exit 0; }; echo '[]'; exit 0 ;;
          *pulls/*/files*)
@@ -98,9 +100,12 @@ def env(tmp_path):
     (stub / "gh").write_text(STUB, encoding="utf-8"); (stub / "gh").chmod(0o755)
     e = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}", "STUB_DIR": str(stub), "GH_TOKEN": "not-used"}
 
-    def go(runs=None, runs_unreadable=False, pr=None, th=None, mode="auto", args=("12",), fail_close=False, linear=None, dev_link=None, claude_md_unreadable=False, freeze=None, pr_files=None, freeze_unreadable=False, roles=None, roles_unreadable=False, screens=None, caller=None, features=None):
+    def go(runs=None, runs_unreadable=False, pr=None, th=None, mode="auto", args=("12",), fail_close=False, linear=None, dev_link=None, claude_md_unreadable=False, freeze=None, pr_files=None, freeze_unreadable=False, roles=None, roles_unreadable=False, screens=None, caller=None, features=None, behind=None):
         (stub / "merge.log").unlink(missing_ok=True)
         (stub / "calls.log").unlink(missing_ok=True)
+        (stub / "behind").unlink(missing_ok=True)
+        if behind is not None:
+            (stub / "behind").write_text(behind, encoding="utf-8")
         (stub / "runs.ndjson").unlink(missing_ok=True); (stub / "runs_unreadable").unlink(missing_ok=True)
         if runs is not None:   # story #496: the workflow runs of the head, one JSON object per line, as `gh api --jq .workflow_runs[]` prints them
             (stub / "runs.ndjson").write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")

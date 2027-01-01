@@ -59,7 +59,7 @@ borrow the other account's token.
 1. The mode is `auto`.
 2. The pull request is open, not a draft, and has no conflicts.
 3. `satvik-jain-iitd` approved the latest commit. An approval of an older commit, or a later request for changes, does not count. The merge is bound to that commit (`--match-head-commit`, story #651): a push after the checks makes the merge fail, and the new commit needs its own review and CI.
-4. No review thread is unresolved.
+4. No review thread is unresolved. There is no `do-not-merge` or `hold` label, no account's latest verdict is a change request, and the head is not behind its base branch (story #655). If the compare cannot be read, the gate refuses. The base can still move between this check and the merge: only a strict branch rule or a merge queue closes that gap.
 5. Every check is `SUCCESS` (`SKIPPED` and `NEUTRAL` count as passed, the way GitHub counts them). No checks at all is a refusal.
 6. The body has `Closes #n` (or Fixes, Resolves), by the same rule as CI. Release, sync (`chore:`) and Dependabot pull requests are exempt.
 7. **(story #131)** A check named exactly `gate` (ShipQuick) or `shipquick-checks / gate` (a child calling the reusable workflow) exists and is itself `SUCCESS`. Rule 5's generic loop cannot be trusted alone: a PR that deletes a job from its own caller never produces a *bad* result for that job, it simply has none — so the gate's own existence is checked too.
