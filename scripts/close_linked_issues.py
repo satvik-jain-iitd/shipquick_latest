@@ -11,8 +11,9 @@ Usage:
 Rules:
 - Only a PR whose state is MERGED counts. Open or closed-unmerged: exit 1.
 - Merged into the default branch: nothing to do, GitHub did it.
-- Only issues linked by Closes/Fixes/Resolves #N. Never epics (label `epic`).
-- Already closed issues are skipped.
+- Only issues linked by Closes/Fixes/Resolves #N. Never epics (label `epic`), features (title `Feature:`) or pull requests.
+- Already closed issues are skipped, so the same command is safe to run again.
+- A link that cannot be read or closed is named as `closure pending`, the others still close, and the exit code is 1.
 """
 import json
 import re
@@ -53,12 +54,20 @@ def main() -> int:
         print(f"PR #{pr_number} merged into default branch {default}. GitHub closes the issues itself.")
         return 0
 
-    to_close, skipped = [], []
+    to_close, skipped, pending = [], [], []
     for n in dict.fromkeys(LINK.findall(pr["body"] or "")):
-        info = gh("issue", "view", n, "--json", "state,labels")
+        try:
+            info = gh("issue", "view", n, "--json", "state,labels,title,url")
+        except subprocess.CalledProcessError:
+            pending.append(n)
+            continue
         labels = {l["name"] for l in info["labels"]}
         if "epic" in labels:
             skipped.append((n, "epic, never closed by a PR"))
+        elif info.get("title", "").startswith("Feature:"):
+            skipped.append((n, "feature, never closed by a PR"))
+        elif "/pull/" in info.get("url", ""):
+            skipped.append((n, "a pull request, not an issue"))
         elif info["state"] != "OPEN":
             skipped.append((n, f"already {info['state'].lower()}"))
         else:
@@ -69,17 +78,22 @@ def main() -> int:
         print(f"  skip  #{n}: {why}")
     for n in to_close:
         print(f"  close #{n}")
-    if not to_close:
-        print("Nothing to close.")
-        return 0
-    if not do_close:
+    if to_close and not do_close:
         print(f"Dry run. Re-run with --yes to close {len(to_close)} issue(s).")
-        return 0
-
-    comment = f"Done in PR #{pr_number} (merged to {base})."
-    for n in to_close:
-        gh("issue", "close", n, "--comment", comment)
-        print(f"  closed #{n}")
+    elif to_close:
+        comment = f"Done in PR #{pr_number} (merged to {base})."
+        for n in to_close:
+            try:
+                gh("issue", "close", n, "--comment", comment)
+                print(f"  closed #{n}")
+            except subprocess.CalledProcessError:
+                pending.append(n)
+    else:
+        print("Nothing to close.")
+    if pending:
+        print(f"closure pending: {', '.join('#' + n for n in pending)}. The PR stays merged. "
+              f"Fix the cause and run this command again.", file=sys.stderr)
+        return 1
     return 0
 
 
