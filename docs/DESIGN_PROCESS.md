@@ -184,7 +184,7 @@ Why: the bottom of a phone is where the thumb rests (Steven Hoober, 2013, observ
 On a screen with one job (sign-in, an empty state, a permission ask, a confirmation, an error with one way out), the words are most of what the person sees. So the words are the design.
 1. Options put to the owner differ in their words, not only in layout. Each option board says in one line the sentence that makes it different.
 2. A board whose text could be pasted into any other product unchanged is not an option. It is the default, and the default is not a design.
-3. A rejected option is annotated the same day: on the canvas, beside the board, in the owner's own words, with the one rule it leaves behind. The same reason goes on the story issue, so the coder reads it without opening the canvas. Add the rule to the Design learnings board too (rule 3).
+3. A rejected option is annotated the same day: on the canvas, beside the board, in the owner's own words, with the one rule it leaves behind. The same reason goes on the story issue, so the coder reads it without opening the canvas. Add the rule to the Design learnings board too (rule 3). The note also says what was picked in its place.
 
 The manifest carries it, and `scripts/canvas_stage.py` stops the run without it:
 - A row with `"options": true` lists each board as `{"board": "<name>", "copy": "<the sentence that makes it different>"}`. A board with no `copy`, or two boards with the same `copy`, stops the run.
@@ -193,3 +193,21 @@ The manifest carries it, and `scripts/canvas_stage.py` stops the run without it:
 
 Applies to: any options board shown to the owner for a pick, and any screen with one main action and little else.
 Does not apply to: dense screens where the real question is layout; motion frames; a board that only restates an approved screen; a screen with no text.
+
+## 14. Reviewing with the owner (13 Nov 2026, story #706)
+
+The owner reviews by looking. These rules say how a change is shown to him, what goes on a screen, and when a fix is done.
+
+How a change is shown:
+1. One thing per message in a design review: one change, with the exact board title, its stage and its row. More updates are given as a count, then one by one.
+2. Before and after for every case: one picture, the same screen twice, with a red mark on the one change. The mark never crosses text. Take it from the real app when the app has the change, else from the boards, and say which.
+
+What goes on a screen:
+3. Remove first: before a label, a count or a step is added, ask if the screen is simpler without it. A label that stands alone and tells the user nothing goes. No step counts in a short flow. Lines with real facts stay.
+4. A tapped field shows its own border in the brand colour, with no ring that stands away from it. The field keeps its size. A field has the colour of the sheet it sits on.
+5. A list and its total agree: what is counted is listed.
+6. A value an admin sets (a price) is only a sample on a board. A different number in the app is not a bug.
+
+When it is done:
+7. A look is measured in a real browser: computed style and size, not CSS text. The phone's Back button is a test case on every screen.
+8. An issue closes only after the fix is seen right on production. Until then it stays open with the label `prod-check`. If a merge closes it on its own, reopen it. This does not apply where every merge goes to production at once.
