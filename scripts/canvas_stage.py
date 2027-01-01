@@ -34,6 +34,7 @@ PREFIXES = ("LIVE", "ON STAGING", "ON DEV", "DESIGN", "IN TALK", "REJECTED", "OL
 LEARN_BOARD = "design-learnings.dc.html"
 LEARN_KINDS = {"owner": "The owner's taste", "craft": "Craft rules", "testing": "What testing taught"}
 LEARN_COL, LEARN_PAD = 560, 48
+LEARN_MAX_H = 6000   # story #697: past this a kind goes on in a new column, well under the editor's 8000
 # story #188: the Design system board, made by the tool from the registry the manifest names, one column per platform
 DS_BOARD = "design-system.dc.html"
 DS_PLATFORMS = {"android": "Android", "ios": "iOS"}   # the two library folders of rule 38; a web child uses its own kit, not the registry
@@ -163,21 +164,28 @@ def text_height(text: str, width_px=1400, size=22):
 
 
 def learnings_board(rows, title, tint, th):
-    """Story #165: one board, three columns (owner taste, craft rules, what testing taught), newest on top.
+    """Story #165: one board, a column per kind (owner taste, craft rules, what testing taught), newest on top; a long kind takes more columns.
     Returns (html, w, h, problems). Every word is ink on the tint's fill, the same 4.5:1 the theme checks."""
     problems, heads, body, bottoms = [], [], [], []
-    for i, (kind, label) in enumerate(LEARN_KINDS.items()):
-        x = LEARN_PAD + i * (LEARN_COL + 40); y = LEARN_PAD + 70
+    x, top = LEARN_PAD - (LEARN_COL + 40), LEARN_PAD + 70
+    for kind, label in LEARN_KINDS.items():
+        x += LEARN_COL + 40; y = top
         heads.append((x, LEARN_PAD, label))
         for r in sorted((r for r in rows if r.get("kind") == kind), key=lambda r: r.get("date", ""), reverse=True):
             text = r.get("text", "") + (f" ({r['link']})" if r.get("link") else "")
+            height = 30 + text_height(text, LEARN_COL)
+            if y > top and y + height > LEARN_MAX_H:
+                bottoms.append(y)
+                x += LEARN_COL + 40; y = top
+                heads.append((x, LEARN_PAD, f"{label}, more"))
             body.append(f'  <p style="position: absolute; left: {x}px; top: {y}px; width: {LEARN_COL}px; margin: 0; font-size: 22px; line-height: 1.4;">'
                         f'<b>{esc(r.get("date", ""))}</b><br>{esc(text)}</p>')
-            y += 30 + text_height(text, LEARN_COL) + 24
+            y += height + 24
         bottoms.append(y)
     for r in rows:
         if r.get("kind") not in LEARN_KINDS: problems.append(f"learnings row {r.get('text', '')!r}: kind {r.get('kind')!r} is not one of {tuple(LEARN_KINDS)}")
-    w, h = 2 * LEARN_PAD + 3 * LEARN_COL + 80, max(400, max(bottoms) + LEARN_PAD)
+    w, h = x + LEARN_COL + LEARN_PAD, max(400, max(bottoms) + LEARN_PAD)
+    if w > MAX_SIDE: problems.append(f"the learnings board is wider than {MAX_SIDE}: move old rows out")
     return bg_html(title, "", tint, w, h, th, heads, band=False, extra="\n".join(body)), w, h, problems
 
 
