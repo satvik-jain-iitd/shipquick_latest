@@ -92,6 +92,21 @@ The kit branch is read from `origin/<kit branch>`. A local branch is used only w
 
 **How a bump reaches the code branches.** (1) Cut the bump branch from the kit branch and run `adopt.sh . --ref <tag>` there. `--check` reads such a branch at HEAD, like the kit branch, and does not compare it with the kit branch. A branch counts as kit-branch work only when the kit branch tip is one of its ancestors and none of its own commits is on another remote branch (every `origin` branch but the kit branch and its own). Any other branch is a code branch and is compared. So fetch all branches before you run `--check`. (2) Merge the bump PR into the kit branch. (3) On each code branch: `git fetch origin <kit branch>`, `adopt.sh . --gate-files`, `git submodule update --init`, commit, open a PR. Until step 3 is done `--check` on that code branch says which gate files differ.
 
+**A file that must differ (story #658).** Sometimes a code branch needs its own copy of a gate file, for example a hook config with one extra hook. Name it in `.shipquick/branch-overrides.json` on the kit branch:
+
+```json
+{"version": 1, "may_differ": [".pre-commit-config.yaml"]}
+```
+
+- Only exact names from `scripts/gate_files.txt`. No patterns. No name twice.
+- These can never be listed: `.github/workflows/shipquick-call.yml`, `knowledge/shipquick_latest`, `.gitmodules`, `.shipquick/roles.yml` and the list itself.
+- The list counts only on the kit branch. A list on a code branch does nothing.
+- A listed file may differ. It may not be missing. A listed `.pre-commit-config.yaml` must keep the ShipQuick hooks.
+- `--check` names each file that differs on purpose. `--gate-files` keeps your copy.
+- A list that cannot be read, or breaks a rule above, fails the check.
+
+`--check` also fails when the checked-out kit folder is not at the recorded pin (run `git submodule update --init`).
+
 A missing or empty `scripts/gate_files.txt` stops `--check` and `--gate-files` with exit 2 and names the file. `--check` and `--gate-files` together is a usage error.
 
 A kit folder that is not checked out (a fresh clone, a new git worktree) stops the commit with one ShipQuick line that says `git submodule update --init`. The first hook, `shipquick-kit`, does that. `adopt.sh` adds it to a config written by an older kit, and `--check` fails until it is there.

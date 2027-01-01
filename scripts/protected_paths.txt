@@ -43,6 +43,8 @@ CLAUDE.md
 scripts/kit_branch.py
 # story #479: the gate files list adopt.sh --check reads; a PR must not shorten its own list
 scripts/gate_files.txt
+# story #658: the reader of the list of gate files that may differ; a PR must not widen what it accepts
+scripts/branch_overrides.py
 # story #133: the allowlist check_design_literals.py reads; a PR must not allowlist its own file
 scripts/design_token_files.txt
 # PR #374 review: the stylelint step both gates run; a PR must not switch it off from inside itself
