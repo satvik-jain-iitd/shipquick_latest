@@ -24,6 +24,12 @@ The coder opens every PR, feature to dev and dev to main. The reviewer never ope
 
 - Use a **Draft PR** while work is in progress.
 - Mark it **Ready for review** only when self review is done and tests are green.
+- One evidence record (story #665):
+  - Keep the PR Draft until your self-review passes. Ask for the review early, with a comment.
+  - Progress goes in a PR comment, not in the body. A body edit starts the checks again.
+  - Edit the body only to add or correct required evidence. Then wait for the new check results.
+  - An approval does not carry over to new code.
+  - The reviewer gives one review with one verdict. Answer each point in its thread.
 
 ## 4. When to review
 

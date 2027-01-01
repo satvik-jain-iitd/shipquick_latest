@@ -1,3 +1,5 @@
+<!-- This body is the evidence record. Progress goes in a PR comment, not in this body: an edit starts the checks again. See docs/PR_RULES.md section 3. -->
+
 ## Issue
 
 - Closes #(required, write `Closes #N`, CI fails without it; release:/chore: and Dependabot pull requests are exempt; GitHub auto-closes only when the base is the default branch)
