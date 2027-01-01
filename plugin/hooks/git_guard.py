@@ -23,28 +23,42 @@ NO_CONFIG_VAR = "PRE_COMMIT_ALLOW_NO_CONFIG="
 ASSIGNERS = {"export", "env", "declare", "typeset"}
 
 
-ENV_VALUE_OPTIONS = {"-u", "--unset", "-C", "--chdir", "-P"}   # story #680: options of `env` that take the next word
+ENV_LONG_VALUE = {"--unset", "--chdir"}   # story #680: long options of `env` that take the next word
+ENV_SHORT_VALUE = "uCPS"                 # short ones: the value is the rest of the cluster, or the next word
 
 
 def unwrap_env(seg):
-    """The segment without `env` and its options, so `env -u X git ...` is read as the git call it is."""
-    i = 0
-    while i < len(seg) and "=" in seg[i] and not seg[i].startswith("-"):
-        i += 1
-    if i >= len(seg) or os.path.basename(seg[i]) != "env":
-        return seg
-    head, rest = seg[:i], seg[i + 1:]
-    while rest and rest[0].startswith("-"):
-        opt, rest = rest[0], rest[1:]
-        if opt == "--":
-            break
-        if opt in ("-S", "--split-string") and rest:   # the next word is itself a command line
-            rest = tokens_of(rest[0]) + rest[1:]
-        elif opt.startswith("--split-string="):
-            rest = tokens_of(opt.split("=", 1)[1]) + rest
-        elif opt in ENV_VALUE_OPTIONS:
-            rest = rest[1:]
-    return head + unwrap_env(rest)
+    """The segment without `env` and its options, so `env -u X git ...` is read as the git call it is.
+    A loop, not recursion: a very long chain must not end in an error that lets the command through."""
+    head = []
+    while True:
+        i = 0
+        while i < len(seg) and "=" in seg[i] and not seg[i].startswith("-"):
+            i += 1
+        if i >= len(seg) or os.path.basename(seg[i]) != "env":
+            return head + seg
+        head, seg = head + seg[:i], seg[i + 1:]
+        while seg and seg[0].startswith("-"):
+            opt, seg = seg[0], seg[1:]
+            if opt == "--":
+                break
+            if opt.startswith("--"):
+                name, eq, value = opt.partition("=")
+                if name == "--split-string" and (eq or seg):   # the value is itself a command line
+                    value, seg = (value, seg) if eq else (seg[0], seg[1:])
+                    seg = tokens_of(value) + seg
+                elif name in ENV_LONG_VALUE and not eq:
+                    seg = seg[1:]
+                continue
+            for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX, -iS'cmd'
+                if letter not in ENV_SHORT_VALUE:
+                    continue
+                value = opt[at + 1:]
+                if not value and seg:
+                    value, seg = seg[0], seg[1:]
+                if letter == "S":
+                    seg = tokens_of(value) + seg
+                break
 
 
 def no_config_reason(seg):

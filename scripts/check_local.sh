@@ -33,6 +33,8 @@ if [ -z "${BASE:-}" ]; then
     fi
   fi
 fi
+# story #680: TARGET is what the branch will merge into, empty when BASE was only guessed, so no exemption rests on a guess.
+TARGET="$BASE"; [ "$GUESSED" = 0 ] || TARGET=""
 MARKERS='^(<<<<<<< |=======$|>>>>>>> )'
 CONVENTIONAL='^(feat|fix|docs|design|test|chore|refactor|style|perf|ci|build|release)(\(.+\))?: .+'
 failed=0
@@ -86,7 +88,7 @@ check_pr_size() {
   have_base pr-size || return 0
   local branch n
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ "$BASE" = main ]; then
+  if [ "$TARGET" = main ]; then
     case "$branch" in
       release/*) echo "skip pr-size: a release branch into main aggregates already-reviewed dev commits, not new review surface"; report pr-size 0; return 0 ;;
     esac
@@ -102,7 +104,9 @@ check_frontend_design() {
   local tmp rc
   tmp="$(mktemp)"
   git log "origin/$BASE..HEAD" --format=%B > "$tmp"
-  bash "$HERE/check_frontend_design.sh" --body-file "$tmp" --base "origin/$BASE" --repo .
+  local ref="origin/$BASE"
+  [ -n "$TARGET" ] || ref=$(git rev-parse "$ref")   # a guessed base goes in as a commit, so its name gives no skip
+  bash "$HERE/check_frontend_design.sh" --body-file "$tmp" --base "$ref" --repo .
   rc=$?
   rm -f "$tmp"
   report frontend-design "$rc"
@@ -150,9 +154,7 @@ check_tdd() {   # story #319 (A15): the commit log stands in for the PR body bef
   local tmp rc
   tmp="$(mktemp)"
   git log "origin/$BASE..HEAD" --format=%B > "$tmp"
-  local target="$BASE"
-  [ "$GUESSED" = 0 ] || target=""   # a guessed base is not a PR target: no promotion exemption on a guess
-  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$target" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
+  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$TARGET" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
   rc=$?
   rm -f "$tmp"
   report tdd "$rc"

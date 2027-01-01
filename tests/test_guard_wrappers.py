@@ -61,3 +61,52 @@ def test_s680_an_ambiguous_target_takes_no_promotion_exemption(tmp_path):
 def test_s680_a_base_of_main_set_by_hand_is_still_a_promotion(tmp_path):
     r = local_env(code_commit_on_a_bump_branch(tmp_path), "tdd", BASE="main")
     assert "tdd exempt: a promotion into main" in r.stdout, r.stdout + r.stderr
+
+
+# Review of PR #702: short flags written together, attached values, long forms and very long chains.
+MORE_HIDDEN = [
+    "env -iu X git commit --no-verify -m x",
+    "env -vu X git commit --no-verify -m x",
+    "env -0u X git commit --no-verify -m x",
+    "env -iP /usr/bin git commit --no-verify -m x",
+    "env -iC /tmp git commit --no-verify -m x",
+    "env -P /bin git commit --no-verify -m x",
+    "env --unset X git commit --no-verify -m x",
+    "env --chdir /tmp git commit --no-verify -m x",
+    "env -- git commit --no-verify -m x",
+    "env -S'git commit --no-verify'",
+    "env -iS 'git commit --no-verify'",
+    "env --split-string='git commit -n'",
+    "env " * 1200 + "git commit --no-verify -m x",
+]
+
+
+@pytest.mark.parametrize("command", MORE_HIDDEN, ids=lambda c: c[:45])
+def test_s680_clustered_and_long_env_forms_are_blocked(command):
+    p = run_guard(command)
+    assert p.returncode == 2, (command[:80], p.stderr)
+
+
+@pytest.mark.parametrize("command", ["env -iu git ls", "env -uX git commit -m x", "env -C/tmp git status", "env - git status"])
+def test_s680_clustered_env_forms_without_a_bypass_run(command):
+    assert run_guard(command).returncode == 0, command
+
+
+def release_branch_with_many_files(tmp_path):
+    work = code_commit_on_a_bump_branch(tmp_path)
+    _g(work, "checkout", "-q", "-b", "release/x")
+    for i in range(51):
+        (work / f"f{i}.txt").write_text("x\n", encoding="utf-8")
+    _g(work, "add", "-A")
+    _g(work, "commit", "-q", "-m", "chore: many files")
+    return work
+
+
+def test_s680_a_guessed_main_gives_no_size_or_design_exemption(tmp_path):
+    r = local_env(release_branch_with_many_files(tmp_path), "pr-size", "frontend-design")
+    assert "base: origin/main" in r.stdout and "FAIL pr-size" in r.stdout and "base or head is main" not in r.stdout, r.stdout + r.stderr
+
+
+def test_s680_a_base_of_main_set_by_hand_keeps_both_exemptions(tmp_path):
+    r = local_env(release_branch_with_many_files(tmp_path), "pr-size", "frontend-design", BASE="main")
+    assert "skip pr-size" in r.stdout and "base or head is main" in r.stdout, r.stdout + r.stderr
