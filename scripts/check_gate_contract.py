@@ -136,8 +136,19 @@ def job_list(jobs):
     return jobs
 
 
+def visual_rules(visual, named):
+    """Story #657: a replacement for the default screens check. Its jobs must be ones that are judged."""
+    if set(visual) != {"jobs", "guard", "covers"}:
+        raise ValueError
+    for key in visual:
+        job_list(visual[key])
+    if set(visual["jobs"]) - set(named):
+        raise ValueError
+    return visual
+
+
 def required_for(text, branch):
-    """(jobs of the judged run, (second workflow, its jobs) or None) for this target branch. A branch is never left
+    """(jobs of the judged run, (second workflow, its jobs) or None, visual replacement or None) for this target branch. A branch is never left
     out without a word: name its jobs, or give `not_applicable` a reason."""
     try:
         data = json.loads(text, object_pairs_hook=one_of_each)
@@ -147,9 +158,9 @@ def required_for(text, branch):
         if set(entry) == {"not_applicable"}:
             reason = entry["not_applicable"]
             if isinstance(reason, str) and reason.strip():
-                return [], None
+                return [], None, None
             raise ValueError
-        if not entry or set(entry) - {"jobs", "also"}:
+        if not entry or set(entry) - {"jobs", "also", "visual"}:
             raise ValueError
         second = None
         if "also" in entry:
@@ -157,9 +168,32 @@ def required_for(text, branch):
             if set(also) != {"workflow", "jobs"} or not re.fullmatch(r"\.github/workflows/[\w.-]+\.ya?ml", also["workflow"]):
                 raise ValueError
             second = also["workflow"], job_list(also["jobs"])
-        return job_list(entry["jobs"]) if "jobs" in entry else [], second
+        jobs = job_list(entry["jobs"]) if "jobs" in entry else []
+        named = jobs + (second[1] if second else [])
+        if not named:
+            raise ValueError
+        return jobs, second, visual_rules(entry["visual"], named) if "visual" in entry else None
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Refuse(f"{POLICY} cannot be read, or does not cover the branch {branch}")
+
+
+def check_visual(visual, read, repo, sha, trusted_ref, changed):
+    """Coverage drift and guarded files. It does not prove a test looked at a screen: the named jobs only ran and passed."""
+    try:
+        paths = changed()
+    except Exception:
+        raise Refuse("cannot read the changed files, so the visual guard cannot be checked")
+    for guard in visual["guard"]:
+        hit = next((p for p in paths if p == guard or guard.endswith("/") and p.startswith(guard)), None)
+        if hit:
+            raise Refuse(f"{hit} is a guarded visual file: the owner reviews and merges it")
+    lists = [t for t in (read(repo, "docs/screens.txt", ref) for ref in (trusted_ref, sha)) if t is not None]
+    screens = {l.strip() for t in lists for l in t.splitlines() if l.strip() and not l.strip().startswith("#")}
+    if not screens:
+        raise Refuse("docs/screens.txt lists no screen, so the replacement has no inventory to cover")
+    missing = sorted(screens - set(visual["covers"]))
+    if missing:
+        raise Refuse(f"{POLICY} does not cover these screens of docs/screens.txt: {', '.join(missing)}")
 
 
 def green_jobs(jobs, required, run_id):
@@ -189,8 +223,8 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
     rules = on_base if rules_ref == trusted_ref else read(repo, POLICY, rules_ref)
     if on_base is not None and on_base != rules:
         raise Refuse(f"{POLICY} on this branch is not the one on {rules_ref}, so it would not be used")
-    required, second = (required_for(rules, base_ref if event == "pull_request" else branch)
-                        if rules is not None else ([], None))
+    required, second, visual = (required_for(rules, base_ref if event == "pull_request" else branch)
+                                if rules is not None else ([], None, None))
     if second and second[0] == path:
         raise Refuse(f"{POLICY} cannot name {path} as a second run: it is the run that is judged")
 
@@ -246,6 +280,8 @@ def verify(runs, jobs_of, read, *, changed, repo, sha, event, pr=None, branch=No
         unchanged(second[0])
         other = newest(second[0])
         green_jobs(jobs_of(other["id"], other["run_attempt"]), second[1], other["id"])
+    if visual and event == "pull_request":   # a push was judged when its pull request merged
+        check_visual(visual, read, repo, sha, trusted_ref, changed)
     area_on = area_reader(read, repo, trusted_ref, changed)
     flag_on = flag_reader(read, repo, rules_ref)
     for job, cond in jobs_of_workflow(text):
