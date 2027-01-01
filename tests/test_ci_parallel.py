@@ -51,3 +51,10 @@ def test_a_failing_test_still_fails_the_parallel_run(tmp_path):
     r = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "-p", "no:cacheprovider", str(tmp_path)],
                        cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 1 and "1 failed, 1 passed" in r.stdout, (r.stdout, r.stderr)
+
+
+def test_three_run_times_are_recorded():
+    """AC-3 is proven on GitHub; this keeps the record from going missing or saying something else."""
+    text = (CI.parents[2] / "docs" / "research" / "ci-parallel-times.md").read_text(encoding="utf-8")
+    rows = [[int(n) for n in m] for m in re.findall(r"^\| (\d) \| (\d+) \| (\d+) \| (\d+) \|$", text, re.M)]
+    assert len(rows) == 3 and all(wait == max(one, two) <= 188 for _, one, two, wait in rows), rows
