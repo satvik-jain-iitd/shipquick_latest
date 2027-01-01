@@ -50,3 +50,7 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-01 | Refuse `#`, `%` and control characters in a `guard` entry: the existence check can be fooled. | Found in the review of PR #712. | coder | open |
 | 2027-01-01 | `is_there` in `scripts/check_gate_contract.py` should catch `UnicodeDecodeError` only. | Found in the review of PR #712. | coder | open |
 | 2027-01-01 | The "can never match" guard test should assert `cannot be read`, so the syntax check is pinned (3 mutants survived). | Found in the review of PR #712. | coder | open |
+| 2027-01-02 | `check_screens_wired.py` refuses a broken policy only when the branch is listed; it should refuse it always. | Review of PR #713. | coder | open |
+| 2027-01-02 | ADR-024: with `kit_branch` set, the policy is read from the tip of the kit branch, which can be the head of a promotion pull request. Say it. | Review of PR #713. | coder | open |
+| 2027-01-02 | Add a test with branch `Dev` against a `dev` entry; the `grep "HTTP 404"` match in the adoption job is loose. | Review of PR #713. | coder | open |
+| 2027-01-02 | `scripts/adopt.sh` prints a long relative path in its hint when the kit is not under the child. Print the path as given or absolute. | QA run of `adopt.sh` on an empty folder. | coder | open |
