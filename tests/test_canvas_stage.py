@@ -226,6 +226,15 @@ class Columns(unittest.TestCase):
         self.assertTrue(cs.inside(cs.box(e["x"], e["y"], e["w"], e["h"], "l"), cs.box(s4["x"], s4["y"], s4["w"], s4["h"], "s4"), cs.PAD - 1))
         self.assertTrue(e["title"].startswith("LEARNINGS · "))
 
+    def test_s_a_tall_learnings_row_opens_no_empty_column(self):
+        """Story #705: a new column starts only when the column already holds a row."""
+        self.m["sections"][3]["learnings"] = [{"date": "2026-11-09", "kind": "craft", "text": "word " * 2100}]
+        _, files, problems = cs.layout(self.c, self.m)
+        self.assertEqual(problems, [])
+        html = files["project/design-learnings.dc.html"]
+        self.assertIn("word word", html)
+        self.assertNotIn(", more", html)
+
     def test_S25_a_learnings_row_with_an_unknown_kind_is_a_problem(self):
         self.m["sections"][3]["learnings"] = LEARN + [{"date": "2026-11-09", "kind": "vibes", "text": "x"}]
         _, _, problems = cs.layout(self.c, self.m)
