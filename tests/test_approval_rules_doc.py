@@ -36,3 +36,10 @@ def test_s662_an_unset_mode_is_manual():
 def test_s662_no_copy_makes_the_owner_the_relay(old):
     for name in COPIES:
         assert old not in read(name), name
+
+
+def test_s662_the_review_loop_keeps_full_reading_without_ritual_comments():
+    for name in ("CLAUDE.md", "plugin/rules-dense.md"):
+        text = read(name)
+        assert "leaves comments on every changed file" not in text, name
+        assert "reads every changed file" in text and "the summary lists the files read" in text, name
