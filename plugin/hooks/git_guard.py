@@ -23,42 +23,56 @@ NO_CONFIG_VAR = "PRE_COMMIT_ALLOW_NO_CONFIG="
 ASSIGNERS = {"export", "env", "declare", "typeset"}
 
 
-ENV_LONG_VALUE = {"--unset", "--chdir"}   # story #680: long options of `env` that take the next word
-ENV_SHORT_VALUE = "uCPS"                 # short ones: the value is the rest of the cluster, or the next word
+# Story #680: `env` is read only in forms that mean the same on macOS and GNU. Anything else is blocked,
+# because a guess about which word is the command is how a bypass gets through.
+ENV_FLAGS = "i0v"
+ENV_SHORT_VALUE = "uCPS"   # the value is the rest of the cluster, or the next word
+ENV_LONG = ("--ignore-environment", "--null", "--debug", "--help", "--version")
+ENV_LONG_WITH_EQUALS = ("--unset=", "--chdir=", "--split-string=")
+ENV_LIMIT = 20             # more `env` words than this is not a real command, and the hook has 5 seconds
 
 
 def unwrap_env(seg):
-    """The segment without `env` and its options, so `env -u X git ...` is read as the git call it is.
-    A loop, not recursion: a very long chain must not end in an error that lets the command through."""
+    """(segment without `env` and its options, None), or (None, why it cannot be read for sure)."""
     head = []
-    while True:
+    for _ in range(ENV_LIMIT):
         i = 0
         while i < len(seg) and "=" in seg[i] and not seg[i].startswith("-"):
             i += 1
         if i >= len(seg) or os.path.basename(seg[i]) != "env":
-            return head + seg
-        head, seg = head + seg[:i], seg[i + 1:]
-        while seg and seg[0].startswith("-"):
-            opt, seg = seg[0], seg[1:]
+            return head + seg, None
+        head += seg[:i]
+        i += 1
+        split = []   # the words a -S value turns into
+        while i < len(seg) and seg[i].startswith("-") and not split:
+            opt = seg[i]
+            i += 1
+            value = None
             if opt == "--":
                 break
             if opt.startswith("--"):
-                name, eq, value = opt.partition("=")
-                if name == "--split-string" and (eq or seg):   # the value is itself a command line
-                    value, seg = (value, seg) if eq else (seg[0], seg[1:])
-                    seg = tokens_of(value) + seg
-                elif name in ENV_LONG_VALUE and not eq:
-                    seg = seg[1:]
-                continue
-            for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX, -iS'cmd'
-                if letter not in ENV_SHORT_VALUE:
-                    continue
-                value = opt[at + 1:]
-                if not value and seg:
-                    value, seg = seg[0], seg[1:]
-                if letter == "S":
-                    seg = tokens_of(value) + seg
-                break
+                if opt.startswith("--split-string="):
+                    value = opt.split("=", 1)[1]
+                elif opt not in ENV_LONG and not opt.startswith(ENV_LONG_WITH_EQUALS):
+                    return None, f"env option {opt} cannot be read for sure"
+            else:
+                for at, letter in enumerate(opt[1:], 1):   # -iu X, -uX, -iS'cmd'
+                    if letter in ENV_FLAGS:
+                        continue
+                    if letter not in ENV_SHORT_VALUE:
+                        return None, f"env option {opt} cannot be read for sure"
+                    word = opt[at + 1:]
+                    if not word and i < len(seg):
+                        word = seg[i]
+                        i += 1
+                    value = word if letter == "S" else None
+                    break
+            if value is not None:
+                if "\\" in value or "$" in value:
+                    return None, "env -S with \\ or $ cannot be read for sure"
+                split = tokens_of(value)
+        seg = split + seg[i:]
+    return None, "too many env words to read"
 
 
 def no_config_reason(seg):
@@ -142,8 +156,8 @@ def is_hooks_redirect(setting):
 
 def block_reason(command):
     for seg in segments_of(tokens_of(command)):
-        seg = unwrap_env(seg)
-        reason = no_config_reason(seg)
+        seg, unsure = unwrap_env(seg)
+        reason = unsure or no_config_reason(seg)
         if reason:
             return reason
         args, prefixes = git_args_of(seg)

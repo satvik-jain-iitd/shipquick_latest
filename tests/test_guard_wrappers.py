@@ -1,4 +1,6 @@
 """Story #680: `env` options must not hide a hook bypass, and a guessed base takes no promotion exemption."""
+import time
+
 import pytest
 
 from test_check_local_flags import _g, kit_child, local_env
@@ -79,6 +81,41 @@ MORE_HIDDEN = [
     "env --split-string='git commit -n'",
     "env " * 1200 + "git commit --no-verify -m x",
 ]
+
+
+UNSURE = [
+    "env --unset git commit -n -m x",
+    "env --uns X git commit -n",
+    "env --split='git commit -n'",
+    "env --ch /tmp git commit -n",
+    "env -a foo git commit -n",
+    "env --argv0 foo git commit -n",
+    r"env -S 'git\_commit\_-n'",
+    "env -S '${NOPE}git commit -n'",
+    "env " * 50000 + "git commit --no-verify",
+    "env -uX git commit -n",
+    "env -u X -- git commit -n",
+    "GIT_CONFIG_KEY_0=core.hooksPath env git commit -m x",
+    "env -u A git commit -n",
+]
+
+
+@pytest.mark.parametrize("command", UNSURE, ids=lambda c: c[:45])
+def test_s680_an_env_form_that_cannot_be_read_for_sure_is_blocked(command):
+    assert run_guard(command).returncode == 2, command[:80]
+
+
+@pytest.mark.parametrize("command", ["env -- -u git", "env -i -- git commit -m x", "env --unset=A git status",
+                                     "env --ignore-environment git status", "env --version"])
+def test_s680_env_forms_that_can_be_read_run(command):
+    assert run_guard(command).returncode == 0, command
+
+
+def test_s680_a_very_long_env_command_ends_inside_the_hook_timeout():
+    started = time.monotonic()
+    for command in ("env " * 50000, "env " + "-i " * 50000, "env -S env " * 20000):
+        assert run_guard(command + "git commit --no-verify").returncode == 2
+    assert time.monotonic() - started < 5
 
 
 @pytest.mark.parametrize("command", MORE_HIDDEN, ids=lambda c: c[:45])
