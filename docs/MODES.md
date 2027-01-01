@@ -72,5 +72,23 @@ An agent in Auto mode never merges with any other command. The owner turns Auto 
 
 **Dev to main in Auto** (owner, 27 Oct 2026: "why do I need to merge if it is auto"): the coder opens the dev to main PR, the reviewer approves and merges it with the gate. The dev to main PR title starts with `release:`, so `scripts/check_closes.py` and `scripts/review_merge.sh` do not demand a `Closes #n` line. In manual and semi the owner still merges main. The owner confirmed this line (owner yes, 27 Oct 2026).
 
+## When the owner's yes is needed (story #664)
+
+Sort the diff before the review starts. A diff is **protected** when it touches a path in `scripts/protected_paths.txt`. It is **owner-only** when it touches `.shipquick/*` (mode, roles, freeze). Everything else is **routine**. A release, money, secrets and messages to people stay with the owner in every case.
+
+| Diff | Mode | What the owner does |
+|---|---|---|
+| Routine | Manual or Semi | the owner merges |
+| Routine | Auto | no owner step and no relayed message |
+| Protected | Manual or Semi | the owner merges |
+| Protected | Auto | one yes for this diff, written in the approving review with its date |
+| Owner-only | Manual or Semi | the owner merges |
+| Owner-only | Auto | the owner merges |
+
+- Ask for the yes once, early, and name the pull request and the protected files.
+- The yes covers that diff only. A new commit needs a new approval and a new yes.
+- A mode or a file list that is unclear is treated as Manual.
+- Known limit: the gate reads the yes from the reviewer's review. It cannot prove the owner said it (story #689).
+
 ## What Auto never does alone
 Spend money, touch secrets, and post or send messages to people (LinkedIn, email, chat). Those stop for the owner in every mode.
