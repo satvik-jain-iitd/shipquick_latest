@@ -683,8 +683,10 @@ jobs:
     timeout-minutes: 20
     needs: [pre-commit]
     strategy:
+      fail-fast: false   # story #716: both shards always report; `gate` needs the whole job, so one red shard is red
       matrix:
         python-version: ["3.12"]
+        shard: [1, 2]   # story #716: shard 1 runs the files in SHARD1, shard 2 runs every other file
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
@@ -708,19 +710,100 @@ jobs:
         run: |
           pip install pytest==9.0.2 pytest-xdist==3.8.0 execnet==2.1.2 pillow==12.3.0 pre-commit==4.7.0   # xdist: four workers, the runner's cores (story #716); pillow: scripts/qa/ flow map and audit report (story #162); pre-commit: the real hooks in tests/test_adopt.py (story #479)
       - name: Run tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          # Balanced by measured time per file. A new test file needs no edit here: shard 2 picks it up.
+          SHARD1: >-
+            tests/test_adopt_features.py
+            tests/test_adopt_platforms.py
+            tests/test_adoption_scan.py
+            tests/test_android_library.py
+            tests/test_approval_rules_doc.py
+            tests/test_bench_runner.py
+            tests/test_bench_selftest.py
+            tests/test_canvas_stage.py
+            tests/test_change_map.py
+            tests/test_check_ac_trace.py
+            tests/test_check_closes.py
+            tests/test_check_design_reviewed.py
+            tests/test_check_intent_verify.py
+            tests/test_check_md_blocks.py
+            tests/test_check_roles.py
+            tests/test_check_rule_copies.py
+            tests/test_check_story.py
+            tests/test_check_timeouts.py
+            tests/test_check_uat.py
+            tests/test_check_ui_docs.py
+            tests/test_check_workflow_security.py
+            tests/test_child_bump.py
+            tests/test_ci_roles_base.py
+            tests/test_clone_path.py
+            tests/test_close_linked_issues.py
+            tests/test_codebase_map.py
+            tests/test_commit_subjects.py
+            tests/test_commit_types.py
+            tests/test_design_process_rules.py
+            tests/test_desk_owner_cards.py
+            tests/test_desk_write.py
+            tests/test_env_drift.py
+            tests/test_features_doc.py
+            tests/test_features_flags_scripts.py
+            tests/test_features_modes_gate.py
+            tests/test_features_sh.py
+            tests/test_feedback.py
+            tests/test_freeze.py
+            tests/test_gate_needs.py
+            tests/test_git_guard.py
+            tests/test_guard_wrappers.py
+            tests/test_ios_snapshots.py
+            tests/test_ios_templates.py
+            tests/test_light_ci.py
+            tests/test_linked_stories.py
+            tests/test_mode.py
+            tests/test_parallel_lanes.py
+            tests/test_plugin_hooks.py
+            tests/test_preflight.py
+            tests/test_protected_warn.py
+            tests/test_protocol_split.py
+            tests/test_release.py
+            tests/test_repo_hygiene.py
+            tests/test_review_merge.py
+            tests/test_rules_by_path_spike.py
+            tests/test_s92_ci_on_body_edit.py
+            tests/test_sample_child_walk.py
+            tests/test_scratch_md.py
+            tests/test_screens.py
+            tests/test_screens_doc.py
+            tests/test_screens_replacement.py
+            tests/test_secrets_ci.py
+            tests/test_secrets_policy.py
+            tests/test_sensitive_route.py
+            tests/test_ui_catch_all.py
+            tests/test_ui_coverage.py
+            tests/test_ui_lint.py
+            tests/test_ui_proof.py
+            tests/test_vendor_backup.py
+            tests/test_visual_contract.py
         run: |
           mkdir -p logs
-          pytest -n 4 --dist worksteal --tb=short --durations=10
+          read -r -a one <<< "$SHARD1"
+          if [ "$SHARD" = 1 ]; then
+            pytest -n 4 --dist worksteal --tb=short --durations=10 "${one[@]}"
+          else
+            pytest -n 4 --dist worksteal --tb=short --durations=10 "${one[@]/#/--ignore=}"
+          fi
       - name: Set up Node (roadmap tests)
+        if: matrix.shard == 1
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Run roadmap tests
+        if: matrix.shard == 1
         run: node --test roadmap/*.test.js
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results
+          name: test-results-${{ matrix.shard }}
           path: logs/
   gate:
     name: ${{ github.event_name == 'pull_request' && startsWith(github.base_ref, 'train/') && 'gate-light' || (github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'main') && 'gate' || 'gate-other' }}
