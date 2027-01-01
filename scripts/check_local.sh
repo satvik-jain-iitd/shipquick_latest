@@ -17,6 +17,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$(git rev-parse --show-toplevel)" || exit 2
+GUESSED=0   # story #680: 1 = BASE came from history, not from the caller
 if [ -z "${BASE:-}" ]; then
   BASE=dev
   # story #469: a rule-24 child cuts its bump branch from the kit branch; compare with that branch, not dev. An explicit BASE wins.
@@ -27,7 +28,7 @@ if [ -z "${BASE:-}" ]; then
     if [ -n "$kit" ] && git merge-base --is-ancestor "origin/$kit" HEAD 2>/dev/null; then
       ahead_kit=$(git rev-list --count "origin/$kit..HEAD"); ahead_dev=$(git rev-list --count "origin/dev..HEAD" 2>/dev/null || echo 999999999)
       if [ "$ahead_kit" -lt "$ahead_dev" ]; then
-        BASE="$kit"; echo "base: origin/$kit (the kit branch this branch was cut from; set BASE to override)"
+        BASE="$kit"; GUESSED=1; echo "base: origin/$kit (the kit branch this branch was cut from; set BASE to override)"
       fi
     fi
   fi
@@ -149,7 +150,9 @@ check_tdd() {   # story #319 (A15): the commit log stands in for the PR body bef
   local tmp rc
   tmp="$(mktemp)"
   git log "origin/$BASE..HEAD" --format=%B > "$tmp"
-  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$BASE" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
+  local target="$BASE"
+  [ "$GUESSED" = 0 ] || target=""   # a guessed base is not a PR target: no promotion exemption on a guess
+  python3 "$HERE/check_tdd.py" --body-file "$tmp" --base "origin/$BASE" --base-branch "$target" --head-branch "$(git rev-parse --abbrev-ref HEAD)"
   rc=$?
   rm -f "$tmp"
   report tdd "$rc"

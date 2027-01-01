@@ -23,6 +23,30 @@ NO_CONFIG_VAR = "PRE_COMMIT_ALLOW_NO_CONFIG="
 ASSIGNERS = {"export", "env", "declare", "typeset"}
 
 
+ENV_VALUE_OPTIONS = {"-u", "--unset", "-C", "--chdir", "-P"}   # story #680: options of `env` that take the next word
+
+
+def unwrap_env(seg):
+    """The segment without `env` and its options, so `env -u X git ...` is read as the git call it is."""
+    i = 0
+    while i < len(seg) and "=" in seg[i] and not seg[i].startswith("-"):
+        i += 1
+    if i >= len(seg) or os.path.basename(seg[i]) != "env":
+        return seg
+    head, rest = seg[:i], seg[i + 1:]
+    while rest and rest[0].startswith("-"):
+        opt, rest = rest[0], rest[1:]
+        if opt == "--":
+            break
+        if opt in ("-S", "--split-string") and rest:   # the next word is itself a command line
+            rest = tokens_of(rest[0]) + rest[1:]
+        elif opt.startswith("--split-string="):
+            rest = tokens_of(opt.split("=", 1)[1]) + rest
+        elif opt in ENV_VALUE_OPTIONS:
+            rest = rest[1:]
+    return head + unwrap_env(rest)
+
+
 def no_config_reason(seg):
     """Story #480: a segment that lets pre-commit pass with no config, so no hook runs."""
     for tok in seg:   # only the leading VAR=value words, with or without export / env in front
@@ -104,6 +128,7 @@ def is_hooks_redirect(setting):
 
 def block_reason(command):
     for seg in segments_of(tokens_of(command)):
+        seg = unwrap_env(seg)
         reason = no_config_reason(seg)
         if reason:
             return reason

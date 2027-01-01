@@ -1,0 +1,63 @@
+"""Story #680: `env` options must not hide a hook bypass, and a guessed base takes no promotion exemption."""
+import pytest
+
+from test_check_local_flags import _g, kit_child, local_env
+from test_git_guard import run_guard
+
+HIDDEN = [
+    "env git commit --no-verify -m x",
+    "env -u X git commit --no-verify -m x",
+    "env -i git push --no-verify",
+    "env -- git commit -n -m x",
+    "/usr/bin/env -C repo git commit --no-verify -m x",
+    "env --unset=X GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+    "env -u X PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m x",
+    "env -i -u A -u B PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m x",
+    "env -S 'git commit --no-verify' ",
+    "X=1 env -0 -v git commit --no-verify",
+    "cd r && env -u X env -i git push --no-verify origin dev",
+]
+ORDINARY = [
+    "env -u X git commit -m x",
+    "env -i PATH=/bin git push origin feat/x",
+    "env -u PRE_COMMIT_ALLOW_NO_CONFIG git commit -m x",
+    "env | grep git",
+    "env -S 'git status'",
+    "env -u git ls",
+    'echo "env -i git commit --no-verify"',
+]
+
+
+@pytest.mark.parametrize("command", HIDDEN)
+def test_s680_env_options_do_not_hide_a_hook_bypass(command):
+    p = run_guard(command)
+    assert p.returncode == 2 and p.stderr.startswith("git_guard: blocked"), (command, p.stderr)
+
+
+@pytest.mark.parametrize("command", ORDINARY)
+def test_s680_ordinary_env_commands_still_run(command):
+    p = run_guard(command)
+    assert p.returncode == 0, (command, p.stderr)
+
+
+def code_commit_on_a_bump_branch(tmp_path):
+    """A child whose kit branch is `main`: the hook picks main as the base by guessing from history."""
+    work = kit_child(tmp_path, kit_line="      kit_branch: main\n")
+    origin = tmp_path / "origin.git"
+    _g(origin, "branch", "-q", "main", "documents")
+    _g(work, "fetch", "-q", "origin")
+    _g(work, "checkout", "-q", "-b", "feat/code", "origin/main")
+    (work / "app.py").write_text("x = 1\n", encoding="utf-8")
+    _g(work, "add", "-A")
+    _g(work, "commit", "-q", "-m", "feat: code with no test")
+    return work
+
+
+def test_s680_an_ambiguous_target_takes_no_promotion_exemption(tmp_path):
+    r = local_env(code_commit_on_a_bump_branch(tmp_path), "tdd")
+    assert "base: origin/main" in r.stdout and "promotion" not in r.stdout and "FAIL tdd" in r.stdout, r.stdout + r.stderr
+
+
+def test_s680_a_base_of_main_set_by_hand_is_still_a_promotion(tmp_path):
+    r = local_env(code_commit_on_a_bump_branch(tmp_path), "tdd", BASE="main")
+    assert "tdd exempt: a promotion into main" in r.stdout, r.stdout + r.stderr
