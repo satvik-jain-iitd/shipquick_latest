@@ -356,3 +356,5 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Bound the gate's merge to the checked head commit, two tests first (SQ-SIM A01) | story #651 | asked: yes to stories 651, 650, 653, 649, 662 |
 | - | 2027-01-01 | shipquick-dev | Made docs/MODES.md the one source for who merges; removed the owner-relay copies (SQ-SIM C01) | story #662 | none |
 | - | 2027-01-01 | shipquick-dev | Added the missing control files to the protected list, with a test matrix (SQ-SIM A06) | story #653 | none |
+| - | 2027-01-01 | shipquick-dev | Wrote tests for what the secret scan blocks, and named what it does not see in docs/PR_RULES.md section 18 (SQ-SIM A07) | story #660 | asked: yes to stories 660, 665 |
+| - | 2027-01-01 | shipquick-dev | Wrote the one-evidence-record rule in the PR guide and template, two tests first (SQ-SIM C04) | story #665 | none |
