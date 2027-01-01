@@ -47,3 +47,6 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-01 | In `scripts/check_gate_contract.py`, two runs with the same `run_number` and `run_attempt` should be refused, not picked by list order. | Found in the review of PR #711. | coder | open |
 | 2027-01-01 | Catch `AttributeError` in `main()` of `scripts/check_gate_contract.py` as a refusal. | Found in the review of PR #711. | coder | open |
 | 2027-01-01 | ADR-024: say that the second run is judged on its named jobs only; a local reusable workflow it calls is not compared (protected paths cover it in auto mode only); a second workflow with a `paths:` filter refuses a pull request it does not run for. | Found in the review of PR #711. | coder | open |
+| 2027-01-01 | Refuse `#`, `%` and control characters in a `guard` entry: the existence check can be fooled. | Found in the review of PR #712. | coder | open |
+| 2027-01-01 | `is_there` in `scripts/check_gate_contract.py` should catch `UnicodeDecodeError` only. | Found in the review of PR #712. | coder | open |
+| 2027-01-01 | The "can never match" guard test should assert `cannot be read`, so the syntax check is pinned (3 mutants survived). | Found in the review of PR #712. | coder | open |

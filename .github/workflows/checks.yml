@@ -85,7 +85,20 @@ jobs:
       - name: Check every job has timeout-minutes (story #154)
         run: python3 .shipquick/scripts/check_timeouts.py project/.github/workflows
       - name: Check a configured docs/screens.txt is actually wired into CI (story #146)
-        run: python3 .shipquick/scripts/check_screens_wired.py --screens-file project/docs/screens.txt --workflows-dir project/.github/workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.kit_branch || github.event.pull_request.base.sha }}
+          TARGET: ${{ github.event.pull_request.base.ref }}
+        run: |
+          # story #663: the policy comes from the base or the kit branch, never from the pull request
+          policy="$RUNNER_TEMP/required-checks.json"
+          if [ -n "$TARGET" ] && ! gh api "repos/$GITHUB_REPOSITORY/contents/.shipquick/required-checks.json?ref=$REF" \
+              -H "Accept: application/vnd.github.raw" >"$policy" 2>"$policy.err"; then
+            grep -q "HTTP 404" "$policy.err" || { cat "$policy.err"; exit 1; }
+            rm -f "$policy"
+          fi
+          python3 .shipquick/scripts/check_screens_wired.py --screens-file project/docs/screens.txt \
+            --workflows-dir project/.github/workflows --policy-file "$policy" --branch "$TARGET"
   features:
     runs-on: ubuntu-latest
     timeout-minutes: 10
