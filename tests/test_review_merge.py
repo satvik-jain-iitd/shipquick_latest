@@ -34,6 +34,7 @@ case "$1" in
            case "$*" in
              *shipquick-call.yml*) [ -f "$STUB_DIR/caller_b64" ] && { base64 -d <"$STUB_DIR/caller_b64"; exit 0; }; echo "HTTP 404" >&2; exit 1 ;;
              *checks.yml*) printf 'on: workflow_call\njobs:\n  gate:\n    name: gate\n' ;;
+             *required-checks.json*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;   # story #650: no policy
              *) printf 'on: push\njobs:\n  gate:\n    if: always()\n' ;;
            esac; exit 0 ;;
          *actions/runs/*/jobs*)
