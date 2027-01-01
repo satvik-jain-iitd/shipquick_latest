@@ -371,3 +371,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | Story #706: the review rules of feedback #511 are in the design process page. | shipquick-dev | docs and one test | PR for #706 | asked |
 | - | 2027-01-01 | Story #650: a per-branch list of jobs that must be green, judged in the gate contract (ADR-024), after an Option B trial on GitHub. | shipquick-dev | script, tests, ADR | PR for #650 | asked |
 | - | 2027-01-01 | Story #654: the project's own run is proven beside the ShipQuick run before a merge. | shipquick-dev | script, tests, ADR | PR for #654 | asked |
+| - | 2027-01-01 | Story #657: the contract for a replacement screens check, with coverage drift and guarded files. | shipquick-dev | script, tests, ADR | PR for #657 | asked |
