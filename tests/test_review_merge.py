@@ -25,7 +25,9 @@ case "$1" in
   pr) case "$2" in
         view) case "$*" in *state,baseRefName,body*) jq -c '{state: "MERGED", baseRefName: "dev", body: .body}' "$STUB_DIR/pr.json"; exit 0 ;; esac
               cat "$STUB_DIR/pr.json"; exit 0 ;;
-        merge) echo "GH_TOKEN=$GH_TOKEN $*" >> "$STUB_DIR/merge.log"; exit 0 ;;
+        merge) if [ -f "$STUB_DIR/head_now" ] && [[ "$*" == *--match-head-commit* ]] && [[ "$*" != *"--match-head-commit $(cat "$STUB_DIR/head_now")"* ]]; then
+                 echo "Head branch was modified. Review and try the merge again." >&2; exit 1; fi
+               echo "GH_TOKEN=$GH_TOKEN $*" >> "$STUB_DIR/merge.log"; exit 0 ;;
       esac ;;
   api) case "$*" in
          *vnd.github.raw*/contents/*|*contents/*vnd.github.raw*)
@@ -270,6 +272,20 @@ def test_s16_the_happy_path_merges_once_with_a_merge_commit_and_the_review_accou
     assert merged.count("\n") == 1
     assert "pr merge 12 -R o/r --merge" in merged and "GH_TOKEN=tok-satvik-jain-iitd" in merged
     assert "merged" in r.stdout
+
+
+def test_s651_a_push_after_the_checks_is_not_merged(env, tmp_path):
+    (tmp_path / "stub" / "head_now").write_text("def456", encoding="utf-8")
+    r, merged = env()
+    assert r.returncode == 1 and merged == "", r.stdout
+    assert "fresh review and CI" in r.stderr
+
+
+def test_s651_an_unchanged_head_merges_bound_to_the_checked_commit(env, tmp_path):
+    (tmp_path / "stub" / "head_now").write_text("abc123", encoding="utf-8")
+    r, merged = env()
+    assert r.returncode == 0, r.stderr
+    assert "--match-head-commit abc123" in merged
 
 
 def test_s16_skipped_and_neutral_checks_do_not_block(env):
