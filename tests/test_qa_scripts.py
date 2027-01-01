@@ -105,4 +105,7 @@ def test_s162_a_finding_with_a_closing_script_tag_cannot_break_out_of_the_page(t
 
 
 def test_s162_ci_pins_the_test_dependencies():
-    assert re.search(r"pip install pytest==\S+ pillow==\S+", (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    pins = next(line for line in ci.splitlines() if "pip install pytest" in line).split("#")[0].split()[2:]
+    assert all(re.fullmatch(r"[a-z-]+==\d+\.\d+\.\d+", p) for p in pins), pins   # every package on the line is pinned
+    assert {p.split("==")[0] for p in pins} >= {"pytest", "pytest-xdist", "execnet", "pillow", "pre-commit"}
