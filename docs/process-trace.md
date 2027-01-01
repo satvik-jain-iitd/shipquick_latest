@@ -354,3 +354,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-qa | Reviewed the child test (PRs #3 to #6 of the test child), release PR #627 and back-merge PR #628; merged #628 | PR #627, PR #628 | none |
 | - | 2027-01-01 | shipquick-dev | Wrote the first-adoption commands and a test that runs them on an empty child (SQ-SIM D01) | story #649 | none |
 | - | 2027-01-01 | shipquick-dev | Bound the gate's merge to the checked head commit, two tests first (SQ-SIM A01) | story #651 | asked: yes to stories 651, 650, 653, 649, 662 |
+| - | 2027-01-01 | shipquick-dev | Added the missing control files to the protected list, with a test matrix (SQ-SIM A06) | story #653 | none |

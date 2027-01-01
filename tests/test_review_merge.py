@@ -1005,3 +1005,19 @@ def test_sq005_a_child_merge_reads_its_caller_run_and_gate_name(env):
     pr["statusCheckRollup"] = [{"name": "shipquick-checks / gate", "status": "COMPLETED", "conclusion": "SUCCESS"}]
     r, _ = env(pr=pr, caller=caller)
     assert r.returncode == 0, r.stderr
+
+
+# story #653: every file that steers a check, a hook or an agent is the owner's to change
+@pytest.mark.parametrize("path", [
+    ".gitmodules", ".github/CODEOWNERS", "CODEOWNERS", ".github/actions/x/action.yml", "plugin/hooks/git_guard.py", "plugin/hooks/hooks.json",
+    ".claude/commands/new.md", "backend/CLAUDE.md", "pm/agile/CLAUDE.md", "scripts/close_linked_issues.py",
+])
+def test_s653_a_control_file_is_refused_in_auto_mode(env, path):
+    r, merged = env(pr_files=[{"filename": path, "status": "modified"}])
+    assert r.returncode == 1 and merged == "" and "protected path, owner merges" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("path", ["docs/PLAN.md", "src/CLAUDE_notes.md", "tests/test_plugin_hooks.py", "plugin/README.md"])
+def test_s653_an_ordinary_file_still_merges(env, path):
+    r, merged = env(pr_files=[{"filename": path, "status": "modified"}])
+    assert r.returncode == 0 and "pr merge" in merged, r.stderr
