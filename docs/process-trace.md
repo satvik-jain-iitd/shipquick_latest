@@ -358,3 +358,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Added the missing control files to the protected list, with a test matrix (SQ-SIM A06) | story #653 | none |
 | - | 2027-01-01 | shipquick-dev | Wrote tests for what the secret scan blocks, and named what it does not see in docs/PR_RULES.md section 18 (SQ-SIM A07) | story #660 | asked: yes to stories 660, 665 |
 | - | 2027-01-01 | shipquick-dev | Wrote the one-evidence-record rule in the PR guide and template, two tests first (SQ-SIM C04) | story #665 | none |
+| - | 2027-01-01 | shipquick-dev | Wrote when a diff needs the owner's yes, as one matrix, three tests (SQ-SIM C02) | story #664 | none |
