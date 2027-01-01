@@ -706,11 +706,11 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 5
         run: |
-          pip install pytest==9.0.2 pillow==12.3.0 pre-commit==4.7.0   # pillow: scripts/qa/ flow map and audit report (story #162); pre-commit: the real hooks in tests/test_adopt.py (story #479)
+          pip install pytest==9.0.2 pytest-xdist==3.8.0 execnet==2.1.2 pillow==12.3.0 pre-commit==4.7.0   # xdist: four workers, the runner's cores (story #716); pillow: scripts/qa/ flow map and audit report (story #162); pre-commit: the real hooks in tests/test_adopt.py (story #479)
       - name: Run tests
         run: |
           mkdir -p logs
-          pytest --tb=short
+          pytest -n 4 --tb=short
       - name: Set up Node (roadmap tests)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
