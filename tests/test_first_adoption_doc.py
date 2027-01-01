@@ -50,7 +50,7 @@ def test_s649_the_documented_first_adoption_ends_adopted_on_an_empty_child(adopt
 
 
 def test_s649_a_wrong_pin_fails_the_check(adopted):
-    assert sh(adopted[0], "git -C knowledge/shipquick_latest checkout -q --detach HEAD~1 && git add knowledge/shipquick_latest && git commit -qm pin").returncode == 0
+    assert sh(adopted[0], "git -C knowledge/shipquick_latest -c user.email=t@example.com -c user.name=T commit -q --allow-empty -m other && git add knowledge/shipquick_latest && git commit -qm pin").returncode == 0
     r = check(adopted)
     assert r.returncode == 1 and "is pinned to" in r.stdout
 
