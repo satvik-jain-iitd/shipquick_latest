@@ -57,3 +57,4 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | `scripts/preflight.py`: a branch that does not exist prints "has no .shipquick/required-checks.json". It should say the branch cannot be read. | Review of PR #714. | coder | open |
 | 2027-01-02 | `scripts/preflight.py`: `read_file` puts the branch name unquoted in `?ref=`. | Review of PR #714. | coder | open |
 | 2027-01-02 | `scripts/preflight.py`: the order is by name. It does not know if one check must go on before another. | Review of PR #714. | coder | open |
+| 2027-01-02 | The kit pin check of `adopt.sh --check` passes a kit folder with no `.git`, a dirty checkout at the pin and a staged pin on the kit branch. A listed file that is on disk but not tracked counts as there. | Review of PR #715. | coder | open |

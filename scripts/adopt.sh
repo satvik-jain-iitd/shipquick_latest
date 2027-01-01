@@ -136,11 +136,11 @@ gate_fix="run: bash $HERE/adopt.sh $child --gate-files"
 OVERRIDES=.shipquick/branch-overrides.json
 may_differ=""
 load_overrides() {
-  local there text
+  local there
   there="$(git -C "$child" ls-tree --name-only "$kref" -- "$OVERRIDES")" || { may_differ="$OVERRIDES: cannot read kit branch $kit"; return 1; }
   [ -n "$there" ] || return 0
-  text="$(git -C "$child" show "$kref:$OVERRIDES")" || { may_differ="$OVERRIDES: cannot be read on kit branch $kit"; return 1; }
-  may_differ="$(printf '%s' "$text" | python3 "$HERE/branch_overrides.py" "$GATE_LIST")"
+  # piped, never through a shell variable: a variable drops NUL bytes. A failed show gives no text, which is refused.
+  may_differ="$(git -C "$child" show "$kref:$OVERRIDES" | python3 "$HERE/branch_overrides.py" "$GATE_LIST")"
 }
 on_purpose() { printf '%s\n' "$may_differ" | grep -qxF -- "$1"; }
 # gate_ids <path>: K = the kit branch copy, H = the copy here, as ids to compare. H is what the hooks read: the file on
@@ -256,9 +256,8 @@ if [ -n "$check_mode" ]; then
         [ "$K" != "$H" ] || continue
         if [ -n "$K" ] && [ -n "$H" ] && on_purpose "$f"; then
           if [ "$f" = .pre-commit-config.yaml ]; then   # it may differ, it may not drop the ShipQuick hooks
-            live="$(sed -E 's/(^|[[:space:]])#.*//' "$child/$f")"
-            if ! grep -q "check_local.sh" <<< "$live" || ! grep -q "id: shipquick-kit" <<< "$live"; then
-              echo "not adopted: $f is listed in $OVERRIDES but no longer carries the ShipQuick hooks"
+            if ! why="$(git -C "$child" show "$kref:$f" | python3 "$HERE/branch_overrides.py" --hooks "$child/$f")"; then
+              echo "not adopted: $f is listed in $OVERRIDES but does not keep the ShipQuick hooks: $why"
               ok=0; continue
             fi
           fi
@@ -274,6 +273,11 @@ if [ -n "$check_mode" ]; then
         ok=0
       done < <(gate_files)
     fi
+  fi
+  # story #658: on the kit branch and on a bump branch the list is read at HEAD, so a bad list is red where it is reviewed
+  if [ -n "$kit" ] && [ "$kref" = HEAD ]; then
+    load_overrides || { echo "not adopted: $may_differ (fix it on $kit)"; ok=0; }
+    may_differ=""
   fi
   # story #658: the scripts that run are the checked-out ones, so the checkout must be at the recorded pin
   if [ -e "$child/$SUB/.git" ]; then

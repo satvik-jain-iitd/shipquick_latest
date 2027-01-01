@@ -101,7 +101,7 @@ The kit branch is read from `origin/<kit branch>`. A local branch is used only w
 - Only exact names from `scripts/gate_files.txt`. No patterns. No name twice.
 - These can never be listed: `.github/workflows/shipquick-call.yml`, `knowledge/shipquick_latest`, `.gitmodules`, `.shipquick/roles.yml` and the list itself.
 - The list counts only on the kit branch. A list on a code branch does nothing.
-- A listed file may differ. It may not be missing. A listed `.pre-commit-config.yaml` must keep the ShipQuick hooks.
+- A listed file may differ. It may not be missing. In a listed `.pre-commit-config.yaml` the ShipQuick hooks (`shipquick-kit` and every hook that runs `check_local.sh`) must be the same as on the kit branch, field for field. The settings outside `repos` must be the same too. You may add hooks of your own. This needs PyYAML, which comes with `pre-commit`.
 - `--check` names each file that differs on purpose. `--gate-files` keeps your copy.
 - A list that cannot be read, or breaks a rule above, fails the check.
 

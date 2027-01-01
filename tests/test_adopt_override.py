@@ -65,7 +65,8 @@ def test_s658_a_name_that_can_never_be_listed_fails(child, gh, never):
 
 @pytest.mark.parametrize("text", ["", "not json", "[]", listing(".shipquick/*"), listing(FEATURES, FEATURES), listing("app.py"),
                                   '{"version": 1, "may_differ": [], "may_differ": []}', '{"version": 2, "may_differ": []}',
-                                  '{"version": 1, "may_differ": [], "all": true}'])
+                                  '{"version": 1, "may_differ": [], "all": true}', '{"version": 1.0, "may_differ": []}',
+                                  '{"version": true, "may_differ": []}', '{"version": 1, "may_differ": []}\x00'])
 def test_s658_a_weak_list_fails(child, gh, text):
     r = adopt(split(child, text), "--check", env=gh)
     assert r.returncode == 1 and "branch-overrides.json" in r.stdout, r.stdout
@@ -76,10 +77,49 @@ def test_s658_a_list_on_the_code_branch_only_does_not_count(child, gh):
     assert r.returncode == 1 and f"gate file {FEATURES} on main differs" in r.stdout, r.stdout
 
 
-def test_s658_a_listed_hook_file_must_keep_the_shipquick_hooks(child, gh):
-    r = adopt(split(child, listing(HOOKS), differ=HOOKS, body="repos: []\n# check_local.sh secrets-staged\n# id: shipquick-kit\n"),
-              "--check", env=gh)
+WORDS = "check_local.sh id: shipquick-kit"
+HOLLOW = [
+    f'repos: []\nx-note: "{WORDS}"\n',
+    f"repos:\n  - repo: local\n    hooks:\n      - id: other\n        name: \"{WORDS}\"\n        entry: \"true\"\n        language: system\n",
+    ("        stages: [pre-commit, pre-push, prepare-commit-msg]", "        stages: [manual]"),
+    f"repos: []\nnote: |\n  {WORDS}\n",
+    'exclude: "check_local.sh|id: shipquick-kit"\nrepos: []\n',
+    ('entry: bash -c \'test', 'entry: bash -c \'true || test'),
+    f"repos: []#{WORDS}\n",
+    ("repos:\n", "default_stages: [manual]\nrepos:\n"),
+]
+
+
+@pytest.mark.parametrize("hollow", HOLLOW)
+def test_s658_a_listed_hook_file_must_keep_the_shipquick_hooks(child, gh, hollow):
+    split(child, listing(HOOKS), differ=HOOKS)
+    if isinstance(hollow, tuple):
+        text = (child / HOOKS).read_text(encoding="utf-8")
+        assert hollow[0] in text
+        hollow = text.replace(hollow[0], hollow[1], 1)
+    (child / HOOKS).write_text(hollow, encoding="utf-8")
+    commit(child, HOOKS)
+    r = adopt(child, "--check", env=gh)
     assert r.returncode == 1 and "ShipQuick hooks" in r.stdout and "on purpose" not in r.stdout, r.stdout
+
+
+def test_s658_a_listed_hook_file_may_add_its_own_hooks(child, gh):
+    split(child, listing(HOOKS), differ=HOOKS)
+    extra = "  - repo: local\n    hooks:\n      - id: mine\n        name: mine\n        entry: \"true\"\n        language: system\n"
+    (child / HOOKS).write_text((child / HOOKS).read_text(encoding="utf-8").rstrip() + "\n" + extra, encoding="utf-8")
+    commit(child, HOOKS)
+    r = adopt(child, "--check", env=gh)
+    assert r.returncode == 0 and f"{HOOKS} differs from dev on purpose" in r.stdout, r.stdout
+
+
+def test_s658_a_bad_list_is_refused_on_the_kit_branch_too(child, gh):
+    rule24_child(child)
+    git(child, "checkout", "-q", "dev")
+    (child / LIST).parent.mkdir(exist_ok=True)
+    (child / LIST).write_text("not json", encoding="utf-8")
+    commit(child, LIST)
+    r = adopt(child, "--check", env=gh)
+    assert r.returncode == 1 and "branch-overrides.json" in r.stdout, r.stdout
 
 
 def test_s658_missing_evidence_or_a_wrong_checkout_does_not_pass(child, gh):
