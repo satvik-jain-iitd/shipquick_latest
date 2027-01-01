@@ -367,3 +367,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | shipquick-dev | Made the roadmap job run with defaults and a warning when roadmap.json is missing, tests first (feedback #519) | story #698 | none |
 | - | 2027-01-01 | shipquick-dev | Made the local guard read through env options, and gave a guessed base no promotion exemption, tests first (SQ-SIM A09) | story #680 | none |
 | - | 2027-01-01 | Story #704: the sample child walk limit now counts processor time; one guard test and one follow-up row from PR #702. | shipquick-dev | tests and docs | PR for #704 | asked |
+| - | 2027-01-01 | Story #705: a test for the tall row guard on the learnings board. | shipquick-dev | tests only | PR for #705 | asked |
