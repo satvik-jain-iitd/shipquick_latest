@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -1028,3 +1029,11 @@ def test_s653_a_control_file_is_refused_in_auto_mode(env, path):
 def test_s653_an_ordinary_file_still_merges(env, path):
     r, merged = env(pr_files=[{"filename": path, "status": "modified"}])
     assert r.returncode == 0 and "pr merge" in merged, r.stderr
+
+
+def test_s655_reviews_that_cannot_be_read_refuse_and_say_so(env, tmp_path):
+    """The one jq call that counts standing change requests fails; the gate must name that, not guess a count."""
+    jq = tmp_path / "stub" / "jq"
+    jq.write_text(f'#!/usr/bin/env bash\ncase "$*" in *\'"CHANGES_REQUESTED")) | length\'*) exit 5 ;; esac\nexec {shutil.which("jq")} "$@"\n')
+    jq.chmod(0o755)
+    refused(*env(), "cannot read the reviews")
