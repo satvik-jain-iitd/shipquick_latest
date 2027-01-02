@@ -379,3 +379,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-02 | Story #722: a release into main no longer counts lines already on dev. | shipquick-dev | scripts, tests | PR for #722 | volunteered |
 | - | 2027-01-02 | Story #689: on a protected change the owner's approving review replaces the text yes. | shipquick-dev | script, tests, ADR-026 | PR #720 | volunteered |
 | - | 2027-01-02 | Story #723: story checks read Refs when close-on-merge is off. | shipquick-dev | scripts, tests | PR for #723 | volunteered |
+| - | 2027-01-02 | Follow-up of PR #726: sprint metrics count a story named with Refs. | shipquick-dev | script, test | PR | volunteered |
