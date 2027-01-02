@@ -38,7 +38,7 @@ def added_lines(diff_text: str):
 
 def added_diff(repo: str, *refs: str) -> str:
     """One diff shape for every comparison here: fixed prefixes, no outside diff tool."""
-    cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-ext-diff", "--no-textconv",
+    cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
            "--src-prefix=a/", "--dst-prefix=b/", *refs]
     return subprocess.run(cmd, cwd=repo, capture_output=True, text=True, errors="replace", check=True).stdout
 

@@ -120,3 +120,20 @@ def test_a_plain_rename_on_an_ordinary_branch_still_passes(repo, check):
     git(repo, "commit", "-qm", "mv")
     r = run(repo, check, base="dev")
     assert r.returncode == 0, (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("key, value", [("diff.dstPrefix", "x/"), ("diff.noprefix", "true"), ("color.diff", "always")])
+def test_a_local_diff_setting_cannot_hide_a_new_line(repo, key, value):
+    cut(repo, "release/v1", {"src/new.css": "a { color: #00ff00; }\n"})
+    git(repo, "config", key, value)
+    r = run(repo, CHECKS[1])
+    assert r.returncode == 1 and "src/new.css:1:" in r.stdout and "x/src" not in r.stdout, (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("check, old, new", [(CHECKS[0], "src/a.ts", "src/b.ts"), (CHECKS[1], "src/a.css", "src/b.css")])
+def test_an_old_bad_line_in_a_file_renamed_on_the_release_fails(repo, check, old, new):
+    cut(repo, "release/v1")
+    git(repo, "mv", old, new)
+    git(repo, "commit", "-qm", "mv")
+    r = run(repo, check)
+    assert r.returncode == 1 and new in r.stdout, (r.stdout, r.stderr)

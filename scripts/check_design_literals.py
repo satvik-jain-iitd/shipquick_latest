@@ -13,11 +13,10 @@ import argparse
 import codecs
 import fnmatch
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-from check_disable_comments import release_filter
+from check_disable_comments import added_diff, release_filter
 
 HERE = Path(__file__).resolve().parent
 ALLOWLIST_NAME = "scripts/design_token_files.txt"
@@ -116,8 +115,7 @@ def main() -> int:
     if a.diff_file:
         diff = Path(a.diff_file).read_text(encoding="utf-8")
     else:
-        cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", f"{a.base}...HEAD"]
-        diff = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, check=True).stdout
+        diff = added_diff(a.repo, f"{a.base}...HEAD")
     files = a.allowlist or list(dict.fromkeys([str(HERE / "design_token_files.txt"), str(Path(a.repo).resolve() / ALLOWLIST_NAME)]))
     allow = [g for f in files for g in read_allowlist(f)]
     is_old = release_filter(a.repo, a.base) if a.base and not a.diff_file else None
