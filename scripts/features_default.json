@@ -20,7 +20,7 @@
     "close-on-merge": {
       "name": "Close issues on merge",
       "what": "Closes the story issue a pull request names with Closes #N once it is merged, and asks every pull request to name one.",
-      "if_off": "Issues stay open after a merge and a pull request need not name one. You close them by hand.",
+      "if_off": "Issues stay open after a merge and a pull request names its story with Refs #N. You close them by hand.",
       "group": "Roadmap and issues",
       "default": true,
       "locked": false

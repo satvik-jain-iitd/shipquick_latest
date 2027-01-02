@@ -32,8 +32,9 @@ def closes(cwd, body, *args, title="feat: x"):
     return subprocess.run([sys.executable, str(CLOSES), "--title", title, "--author", "me", *args], cwd=cwd, input=body, capture_output=True, text=True)
 
 
-def test_check_closes_off_flag_needs_no_link_on_flag_still_does(repo):
-    assert closes(repo, "no link here\n", "--close-on-merge", "off").returncode == 0
+def test_check_closes_off_flag_takes_a_refs_line_on_flag_still_needs_closes(repo):
+    assert closes(repo, "Refs #7\n", "--close-on-merge", "off").returncode == 0
+    assert closes(repo, "no link here\n", "--close-on-merge", "off").returncode == 1   # story #723: still names its story
     r = closes(repo, "no link here\n", "--close-on-merge", "on")
     assert r.returncode == 1 and "Closes" in r.stdout
 
@@ -41,8 +42,7 @@ def test_check_closes_off_flag_needs_no_link_on_flag_still_does(repo):
 def test_check_closes_with_no_option_reads_the_repo_features_file(repo):
     assert closes(repo, "no link\n").returncode == 1            # no file: default on
     flag(repo, **{"close-on-merge": False})
-    r = closes(repo, "no link\n")
-    assert r.returncode == 0 and "close-on-merge is off" in r.stdout
+    assert closes(repo, "Refs #7\n").returncode == 0   # off: a Refs line is enough (story #723)
 
 
 def test_check_closes_with_a_broken_features_file_fails_never_passes(repo):
