@@ -24,6 +24,8 @@
 # --kit-branch <b> (story #225, rule-24 children): writes `kit_branch: <b>` into shipquick-call.yml. The checks
 #   then read the submodule pin, .pre-commit-config.yaml and .shipquick/roles.yml from branch <b>, so `main` can
 #   carry only the caller. --check reads `kit_branch:` from the caller and prints one verdict per branch.
+# --gate-files --plan (story #661) writes nothing: one line per gate file with the action, why and the undo command,
+#   then a plan id. --apply <plan-id> copies only if the plan is still the same and the child is clean.
 # --gate-files (story #479, ADR-017): on a code branch of a kit-branch child, copies the gate files (scripts/gate_files.txt)
 #   from the kit branch and stages them. No document is written. --check on such a branch fails for each gate file that is
 #   missing, different from the kit branch copy, or only on this branch. It compares the file on disk and reads the hook
@@ -32,14 +34,16 @@
 set -eu
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SQ="$(cd "$HERE/.." && pwd -P)"
-usage() { echo "usage: adopt.sh <child-path> [--ref <tag-or-sha>] [--kit-branch <branch>] [--check] [--gate-files] [--platforms android,ios[,web]] [--milestone D0..D6] [--coder <acct[,acct]> --reviewer <acct[,acct]> --owner <acct>]" >&2; exit 2; }
-child=""; ref=HEAD; check_mode=""; gate_mode=""; coder=""; reviewer=""; owner_acct=""; kit=""; platforms=""; milestone=""
+usage() { echo "usage: adopt.sh <child-path> [--ref <tag-or-sha>] [--kit-branch <branch>] [--check] [--gate-files [--plan | --apply <plan-id>]] [--platforms android,ios[,web]] [--milestone D0..D6] [--coder <acct[,acct]> --reviewer <acct[,acct]> --owner <acct>]" >&2; exit 2; }
+child=""; ref=HEAD; check_mode=""; gate_mode=""; coder=""; reviewer=""; owner_acct=""; kit=""; platforms=""; milestone=""; plan_mode=""; apply_id=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) [ -n "${2:-}" ] || usage; ref="$2"; shift 2 ;;
     --kit-branch) [ -n "${2:-}" ] || usage; kit="$2"; shift 2 ;;
     --check) check_mode=1; shift ;;
     --gate-files) gate_mode=1; shift ;;
+    --plan) plan_mode=1; shift ;;
+    --apply) [ -n "${2:-}" ] || usage; apply_id="$2"; shift 2 ;;
     --milestone) [ -n "${2:-}" ] || usage; milestone="$2"; shift 2 ;;
     --platforms) [ -n "${2:-}" ] || usage; platforms="$2"; shift 2 ;;
     --coder) [ -n "${2:-}" ] || usage; coder="$2"; shift 2 ;;
@@ -50,6 +54,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$child" ] || usage
+[ -z "$plan_mode$apply_id" ] || [ -n "$gate_mode" ] || usage
+[ -z "$plan_mode" ] || [ -z "$apply_id" ] || usage
 [ -d "$child" ] || { echo "adopt.sh: no such folder: $child" >&2; exit 2; }
 child="$(cd "$child" && pwd -P)"
 top="$(git -C "$child" rev-parse --show-toplevel 2>/dev/null)" || { echo "adopt.sh: $child is not a git repository" >&2; exit 2; }
@@ -157,6 +163,39 @@ gate_ids() {
   esac
 }
 
+# One rule for the plan and the copy. Sets act (add, replace, keep, skip), why and said (the line the plain copy prints).
+classify() {
+  gate_ids "$1"
+  if [ -z "$K" ]; then
+    if [ -n "$H" ]; then act=keep; why="only on $here, not on $kit"; said="kept      $1 (only on $here, not on $kit: --check calls that a drift)"
+    else act=skip; why="not on $kit"; said="skipped   $1 (not on $kit)"; fi
+  elif [ "$K" = "$H" ]; then act=keep; why="the same as on $kit"; said="unchanged $1"
+  elif [ -n "$H" ] && on_purpose "$1"; then act=keep; why="differs on purpose, listed in $OVERRIDES on $kit"; said="kept      $1 (differs on purpose, listed in $OVERRIDES on $kit)"
+  elif [ -z "$H" ]; then act=add; why="not on $here"; said=""
+  else act=replace; why="differs from $kit"; said=""; fi
+}
+# story #661: the plan. Writes nothing. The id covers the branch, both commits and, per file, the action and both contents.
+# Sets plan_text and plan_id. The undo commands restore from the child HEAD the plan was made on, so they work after a commit.
+make_plan() {
+  local head seen line f q
+  head="$(git -C "$child" rev-parse HEAD)"
+  q="git -C $(printf '%q' "$child")"
+  plan_text=""; seen="$here $head $kref"
+  while read -r f; do
+    classify "$f"
+    line="$(printf '%-7s %s: %s' "$act" "$f" "$why")"
+    case "$act" in
+      add|replace)
+        if [ "$f" != "$SUB" ]; then line="$line; undo: $q restore --source=$head --staged --worktree -- $f"
+        elif [ "$act" = add ]; then line="$line; undo: $q update-index --force-remove -- $f"
+        else line="$line; undo: $q update-index --cacheinfo 160000,$H,$f"; fi ;;
+    esac
+    plan_text="$plan_text$line"$'\n'
+    seen="$seen"$'\n'"$f $act [$K] [$H]"
+  done < <(gate_files)
+  plan_id="$(printf '%s' "$seen" | git hash-object --stdin)"
+}
+
 # story #479: put the gate files of the kit branch on this code branch. Staged, never committed; no document is written.
 if [ -n "$gate_mode" ]; then
   if [ -z "$kit" ] || [ "$kit" = "$here" ]; then
@@ -165,6 +204,26 @@ if [ -n "$gate_mode" ]; then
   resolve_kit
   [ -n "$kref" ] || { echo "adopt.sh: kit branch $kit not found (run: git fetch origin $kit)" >&2; exit 2; }
   load_overrides || { echo "adopt.sh: $may_differ (fix it on $kit). Nothing was written." >&2; exit 2; }
+  if [ -n "$plan_mode" ]; then
+    make_plan
+    printf '%splan id: %s\n' "$plan_text" "$plan_id"
+    echo "Nothing was written. To do exactly this: $gate_fix --apply $plan_id"
+    exit 0
+  fi
+  if [ -n "$apply_id" ]; then
+    make_plan
+    [ "$plan_id" = "$apply_id" ] || { echo "adopt.sh: the plan changed since $apply_id (branch, HEAD, kit branch or a file). Run --gate-files --plan again. Nothing was written." >&2; exit 2; }
+    # the folder of the kit submodule is left over on a branch with no pin, so it alone does not count
+    unclean="$(git -C "$child" status --porcelain --untracked-files=all --ignore-submodules=dirty)" || exit 2
+    unclean="$(printf '%s\n' "$unclean" | grep -vxF "?? $SUB/" || true)"
+    [ -z "$unclean" ] || { printf 'adopt.sh: the working tree or index is not clean:\n%s\nNothing was written.\n' "$unclean" >&2; exit 2; }
+    # git status does not show an ignored file: anything on disk at a gate path that HEAD does not have stops the run
+    while read -r f; do
+      [ "$f" != "$SUB" ] || continue
+      { [ -e "$child/$f" ] || [ -L "$child/$f" ]; } || continue
+      git -C "$child" rev-parse -q --verify "HEAD:$f" >/dev/null 2>&1 || { echo "adopt.sh: $f is on disk but not in HEAD (ignored by git). Move it away, then run again. Nothing was written." >&2; exit 2; }
+    done < <(gate_files)
+  fi
   # first pass: a path with an uncommitted change that the copy would overwrite stops the run; nothing is written
   dirty=""
   while read -r f; do
@@ -177,13 +236,8 @@ if [ -n "$gate_mode" ]; then
   done < <(gate_files)
   [ -z "$dirty" ] || { echo "adopt.sh: uncommitted changes in:$dirty. The copy from $kit would overwrite them. Commit them or put them back (git restore --staged --worktree <path>), then run again. Nothing was written." >&2; exit 2; }
   while read -r f; do
-    gate_ids "$f"
-    if [ -z "$K" ]; then
-      if [ -n "$H" ]; then echo "kept      $f (only on $here, not on $kit: --check calls that a drift)"; else echo "skipped   $f (not on $kit)"; fi
-      continue
-    fi
-    [ "$K" != "$H" ] || { echo "unchanged $f"; continue; }
-    if [ -n "$H" ] && on_purpose "$f"; then echo "kept      $f (differs on purpose, listed in $OVERRIDES on $kit)"; continue; fi
+    classify "$f"
+    [ -z "$said" ] || { echo "$said"; continue; }
     word=copied; [ -z "$H" ] || word=replaced; note=""
     case "$f" in
       "$SUB") git -C "$child" update-index --add --cacheinfo "160000,$K,$f" ;;   # checkout does not stage a submodule pin
