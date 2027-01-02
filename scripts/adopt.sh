@@ -131,6 +131,18 @@ if [ -n "$check_mode$gate_mode" ] && { [ ! -r "$GATE_LIST" ] || [ -z "$(gate_fil
   echo "adopt.sh: $GATE_LIST is missing or lists no file, so the gate files cannot be checked or copied (restore it: git -C $SQ checkout -- scripts/gate_files.txt)" >&2; exit 2
 fi
 gate_fix="run: bash $HERE/adopt.sh $child --gate-files"
+# story #658: the gate files the kit branch (never this branch) lets a code branch change. No list there: none.
+# A list that cannot be read or is weak returns 1 with the reason in $may_differ.
+OVERRIDES=.shipquick/branch-overrides.json
+may_differ=""
+load_overrides() {
+  local there
+  there="$(git -C "$child" ls-tree --name-only "$kref" -- "$OVERRIDES")" || { may_differ="$OVERRIDES: cannot read kit branch $kit"; return 1; }
+  [ -n "$there" ] || return 0
+  # piped, never through a shell variable: a variable drops NUL bytes. A failed show gives no text, which is refused.
+  may_differ="$(git -C "$child" show "$kref:$OVERRIDES" | python3 "$HERE/branch_overrides.py" "$GATE_LIST")"
+}
+on_purpose() { printf '%s\n' "$may_differ" | grep -qxF -- "$1"; }
 # gate_ids <path>: K = the kit branch copy, H = the copy here, as ids to compare. H is what the hooks read: the file on
 # disk. The submodule pin is the index entry. .gitmodules is only its kit entry, so a branch may list its own submodules too.
 # shortcut: the kit entry is found by the section name git gives it (the path); a renamed section reads as missing.
@@ -152,11 +164,12 @@ if [ -n "$gate_mode" ]; then
   fi
   resolve_kit
   [ -n "$kref" ] || { echo "adopt.sh: kit branch $kit not found (run: git fetch origin $kit)" >&2; exit 2; }
+  load_overrides || { echo "adopt.sh: $may_differ (fix it on $kit). Nothing was written." >&2; exit 2; }
   # first pass: a path with an uncommitted change that the copy would overwrite stops the run; nothing is written
   dirty=""
   while read -r f; do
     gate_ids "$f"
-    { [ -n "$K" ] && [ -n "$H" ] && [ "$K" != "$H" ]; } || continue
+    { [ -n "$K" ] && [ -n "$H" ] && [ "$K" != "$H" ] && ! on_purpose "$f"; } || continue
     # an edit = the copy on disk is not HEAD's copy (git status would miss a gitignored file); for the pin, a staged change
     if [ "$f" = "$SUB" ]; then git -C "$child" diff --cached --quiet -- "$f" || dirty="$dirty $f"
     elif [ "$f" = .gitmodules ]; then [ "$H" = "$(git -C "$child" config --blob "HEAD:$f" --get-regexp "^submodule\.$SUB\." 2>/dev/null | sort || true)" ] || dirty="$dirty $f"
@@ -170,6 +183,7 @@ if [ -n "$gate_mode" ]; then
       continue
     fi
     [ "$K" != "$H" ] || { echo "unchanged $f"; continue; }
+    if [ -n "$H" ] && on_purpose "$f"; then echo "kept      $f (differs on purpose, listed in $OVERRIDES on $kit)"; continue; fi
     word=copied; [ -z "$H" ] || word=replaced; note=""
     case "$f" in
       "$SUB") git -C "$child" update-index --add --cacheinfo "160000,$K,$f" ;;   # checkout does not stage a submodule pin
@@ -234,11 +248,22 @@ if [ -n "$check_mode" ]; then
       kref=HEAD
     else
       at="on $kit"
+      load_overrides || { echo "not adopted: $may_differ (fix it on $kit)"; ok=0; may_differ=""; }
       # story #479: one rule for every gate file (the pin, the callers, the switches, the roles): the copy here equals
       # the kit branch copy. CI and review_merge.sh read some of them from the kit branch, the hooks read them here.
       while read -r f; do
         gate_ids "$f"
         [ "$K" != "$H" ] || continue
+        if [ -n "$K" ] && [ -n "$H" ] && on_purpose "$f"; then
+          if [ "$f" = .pre-commit-config.yaml ]; then   # it may differ, it may not drop the ShipQuick hooks
+            if ! why="$(git -C "$child" show "$kref:$f" | python3 "$HERE/branch_overrides.py" --hooks "$child/$f")"; then
+              echo "not adopted: $f is listed in $OVERRIDES but does not keep the ShipQuick hooks: $why"
+              ok=0; continue
+            fi
+          fi
+          echo "$f differs from $kit on purpose (listed in $OVERRIDES on $kit)"
+          continue
+        fi
         if [ -z "$H" ]; then echo "not adopted: gate file $f is not on $here, so the git hooks cannot run here ($gate_fix)"
         elif [ -z "$K" ]; then echo "not adopted: gate file $f is on $here but not on kit branch $kit (read from $kit_from). Remove it here, or add it on $kit and then $gate_fix"
         else
@@ -247,6 +272,20 @@ if [ -n "$check_mode" ]; then
         fi
         ok=0
       done < <(gate_files)
+    fi
+  fi
+  # story #658: on the kit branch and on a bump branch the list is read at HEAD, so a bad list is red where it is reviewed
+  if [ -n "$kit" ] && [ "$kref" = HEAD ]; then
+    load_overrides || { echo "not adopted: $may_differ (fix it on $kit)"; ok=0; }
+    may_differ=""
+  fi
+  # story #658: the scripts that run are the checked-out ones, so the checkout must be at the recorded pin
+  if [ -e "$child/$SUB/.git" ]; then
+    checked="$(git -C "$child/$SUB" rev-parse -q --verify HEAD || true)"
+    recorded="$(git -C "$child" ls-files -s -- "$SUB" | awk '{print $2}')"
+    if [ "$checked" != "$recorded" ]; then
+      echo "not adopted: the submodule checkout of $SUB is at ${checked:-an unknown commit}, the recorded pin is ${recorded:-missing} (run: git submodule update --init)"
+      ok=0
     fi
   fi
   sub_sha="$(git -C "$child" rev-parse -q --verify "$kref:knowledge/shipquick_latest" 2>/dev/null || true)"
@@ -357,7 +396,7 @@ sys.exit(0 if on else 1)' "$ponytail_settings"; then
     hooks_say="pre-commit hooks present"; [ -z "$hooks_skipped" ] || hooks_say="pre-commit hooks skipped (feature off)"
     if [ "$kref" = HEAD ]; then echo "adopted: pinned to $sub_sha, $hooks_say"
     else
-      echo "$here: adopted, shipquick-call.yml pinned to $pinned, kit_branch $kit, gate files equal to $kit (read from $kit_from)"
+      echo "$here: adopted, shipquick-call.yml pinned to $pinned, kit_branch $kit, gate files equal to $kit${may_differ:+, except those listed in $OVERRIDES} (read from $kit_from)"
       echo "$kit: adopted, submodule at $sub_sha, $hooks_say"
     fi
   fi
