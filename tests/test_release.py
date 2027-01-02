@@ -446,7 +446,14 @@ def test_s670_an_empty_box_in_a_long_section_is_refused(world):
     refused(world, "not ticked")
 
 
-@pytest.mark.parametrize("extra", ["UAT: rejected", "Commit: " + "1" * 40, "## Other\n\n## Candidate"])
+@pytest.mark.parametrize("line", ["[1]: https://example.com", "- [1](https://example.com)"])
+def test_s670_a_link_is_not_an_empty_box(world, line):
+    rewrite(world, "- [x] the demo was run", "- [x] the demo was run\n" + line)
+    r = run(world, TAG, "--dry-run")
+    assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("extra", ["UAT: rejected", "  UAT: rejected", "- UAT: rejected", "1. UAT: rejected", "Commit: " + "1" * 40, "## Other\n\n## Candidate"])
 def test_s670_a_repeated_key_or_section_is_refused(world, extra):
     rewrite(world, "- [x] the demo was run", "- [x] the demo was run\n" + extra)
     refused(world, "more than once" if ":" in extra else "more than one")
@@ -478,4 +485,4 @@ def test_s670_a_submodule_bump_after_the_candidate_is_stale(world):
 
 
 def test_s670_the_unproven_lines_are_named(world):
-    assert "not checked by machine: Suite, UAT, Environment, Known defects" in run(world, TAG, "--dry-run").stdout
+    assert "not checked by machine: Suite, UAT, Environment, Train text, Known defects" in run(world, TAG, "--dry-run").stdout

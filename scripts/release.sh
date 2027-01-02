@@ -61,7 +61,7 @@ heads=$(git show "HEAD:$notes" | grep -c '^## Candidate[[:space:]]*$' || true)
 [ "$heads" = 1 ] || refuse "$notes has more than one '## Candidate' section"
 field() { printf '%s\n' "$section" | sed -n "s/^$1:[[:space:]]*//p" | head -1 | sed 's/[[:space:]]*$//'; }
 for key in Commit "Gate run" Suite UAT Environment Train "Known defects"; do
-  [ "$(grep -c "^$key:" <<<"$section" || true)" -le 1 ] || refuse "the '$key:' line is written more than once under ## Candidate"
+  [ "$(grep -cE "^[[:space:]]*(([-*+>]|[0-9]+[.)])[[:space:]]*)*$key:" <<<"$section" || true)" -le 1 ] || refuse "the '$key:' line is written more than once under ## Candidate"
   value=$(field "$key")
   { [ -n "$value" ] && [[ "$value" != *"<"* ]]; } || refuse "the '$key:' line under ## Candidate in $notes is empty or a placeholder"
 done
@@ -81,7 +81,7 @@ why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$cand" --even
   || refuse "the gate run $run_id does not prove the candidate: $why"
 [ "$why" = "trusted gate: run $run_id" ] || refuse "the gate run $run_id is not the trusted run of the candidate ($why)"
 # here-strings, never a pipe: with pipefail an early exit of grep -q kills the writer and the test reads false
-empty='^[[:space:]]*(([-*+>]|[0-9]+[.)])[[:space:]]*)*\[([[:space:]]*|[^]xX])\]'
+empty='^[[:space:]]*(([-*+>]|[0-9]+[.)])[[:space:]]*)*\[([[:space:]]*|[^]xX])\]($|[^(:])'
 ticked='^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[[xX]\]'
 ! grep -qE "$empty" <<<"$section" || refuse "an UAT line under ## Candidate is not ticked"
 grep -qE "$ticked" <<<"$section" || refuse "## Candidate has no ticked UAT line"
@@ -95,7 +95,7 @@ fi
 # story SQ-CI-005B: only the push run of the trusted workflow on main proves this commit, never a check name alone.
 why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main) || refuse "$why"
 
-echo "not checked by machine: Suite, UAT, Environment, Known defects"
+echo "not checked by machine: Suite, UAT, Environment, Train text, Known defects"
 
 if [ "$dry" -eq 1 ]; then
   echo "dry run: would tag $tag at $sha (gate success on main, notes say $tag, tag is new) and push the tag to origin"
