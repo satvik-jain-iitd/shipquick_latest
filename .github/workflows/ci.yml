@@ -791,8 +791,10 @@ jobs:
           read -r -a one <<< "$SHARD1"
           if [ "$SHARD" = 1 ]; then
             pytest -n 4 --dist worksteal --tb=short --durations=10 "${one[@]}"
-          else
+          elif [ "$SHARD" = 2 ]; then
             pytest -n 4 --dist worksteal --tb=short --durations=10 "${one[@]/#/--ignore=}"
+          else
+            exit 1
           fi
       - name: Set up Node (roadmap tests)
         if: matrix.shard == 1
