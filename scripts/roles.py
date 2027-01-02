@@ -10,19 +10,21 @@ File shape (a tiny fixed format, not full YAML -- parsed without a dependency):
     - account-three
   owner: account-three
   shipquick_repo: owner/repo
+  owner_approver: account  # optional (story #689): the owner's own account; never a coder or reviewer
   coder_sessions:          # optional (ADR-011): agent session names, e.g. proj-dev
     - proj-dev
   reviewer_sessions:       # optional: e.g. proj-qa. One name may never appear twice.
     - proj-qa
 
 Several coders or reviewers are allowed (a list per role). Usage:
-  python3 scripts/roles.py get coder|reviewer|owner|shipquick_repo|coder_sessions|reviewer_sessions [--file <path>]
+  python3 scripts/roles.py get coder|reviewer|owner|shipquick_repo|owner_approver|coder_sessions|reviewer_sessions [--file <path>]
 Prints the value (lists comma-separated), or exits 1 with the reason. An unset session list
 prints nothing and exits 0: the session checks are opt-in.
 """
 import argparse
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 DEFAULT_FILE = ".shipquick/roles.yml"
@@ -30,6 +32,7 @@ SESSION_KEYS = ("coder_sessions", "reviewer_sessions")
 LIST_ITEM = re.compile(r"^\s*-\s*(\S+)\s*$")
 LIST_HEAD = re.compile(r"^(\w+):\s*$")
 SCALAR = re.compile(r"^(\w+):\s*(\S+)\s*$")
+APPROVER_LINE = re.compile(r"owner_approver: *([A-Za-z0-9](?:-?[A-Za-z0-9]){0,38})")
 
 
 def parse(text: str) -> dict:
@@ -77,13 +80,25 @@ def load(path=DEFAULT_FILE) -> dict:
         if name in seen:
             raise ValueError(f"{path}: session {name} appears twice -- one session plays one part (ADR-011)")
         seen.add(name)
+    # story #689: optional. The owner's own account, whose approval is his yes on a protected change. Any line that
+    # speaks of an approver and is not exactly right refuses: "not set" would bring back the text yes.
+    said = []
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if "approver" in "".join(c for c in line if unicodedata.category(c) != "Cf").lower():   # Cf: zero-width marks
+            said.append(APPROVER_LINE.fullmatch(line))
+    if len(said) > 1 or None in said:
+        raise ValueError(f"{path}: owner_approver must be one line, once, `owner_approver: <GitHub login>`")
+    approver = said[0][1] if said else None
+    if approver and approver.lower() in (a.lower() for a in [*data["coder"], *data["reviewer"]]):
+        raise ValueError(f"{path}: owner_approver must not be a coder or reviewer account")
     return data
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["get"])
-    ap.add_argument("field", choices=["coder", "reviewer", "owner", "shipquick_repo", *SESSION_KEYS])
+    ap.add_argument("field", choices=["coder", "reviewer", "owner", "shipquick_repo", "owner_approver", *SESSION_KEYS])
     ap.add_argument("--file", default=DEFAULT_FILE)
     a = ap.parse_args(argv)
     try:
@@ -94,6 +109,8 @@ def main(argv=None) -> int:
     value = data.get(a.field)
     if value is None and a.field in SESSION_KEYS:
         value = []
+    if value is None and a.field == "owner_approver":
+        value = ""
     if value is None:
         print(f"{a.field} is not set in {a.file}", file=sys.stderr)
         return 1

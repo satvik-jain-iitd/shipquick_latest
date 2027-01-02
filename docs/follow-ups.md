@@ -65,6 +65,7 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | With PyYAML missing the hook check says ImportError and not what to install. | Review of PR #715. | coder | open |
 | 2027-01-02 | A tag named origin/main wins over the branch in the checks' `--base`. Use full ref names. | Review of PR #724. | coder | open |
 | 2027-01-02 | The release skip reads `origin/dev` only. A child with another integration branch gets no skip. | Review of PR #724. | coder | open |
+| 2027-01-02 | Never run the merge gate from a pull request's own checkout: its scripts would judge themselves. | Review of PR #720. | reviewer | open |
 | 2027-01-02 | `PYTEST_ADDOPTS` in the test step `env` could drop tests and no test would see it. | Review of PR #719. | coder | open |
 | 2027-01-02 | `exit 0` or `set +e` before pytest in the test step would pass no test. | Review of PR #719. | coder | open |
 | 2027-01-02 | A matrix `exclude` could drop a shard and no test would see it. | Review of PR #719. | coder | open |

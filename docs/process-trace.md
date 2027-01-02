@@ -377,3 +377,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-02 | Story #716: the CI test step runs with four workers; a failing test still fails the job. | shipquick-dev | workflow, tests | PR for #716 | asked |
 | - | 2027-01-02 | Story #658: a list on the kit branch names the gate files a code branch may change; the checked-out kit folder must match the pin. | shipquick-dev | script, tests, ADR-025 | PR for #658 | asked |
 | - | 2027-01-02 | Story #722: a release into main no longer counts lines already on dev. | shipquick-dev | scripts, tests | PR for #722 | volunteered |
+| - | 2027-01-02 | Story #689: on a protected change the owner's approving review replaces the text yes. | shipquick-dev | script, tests, ADR-026 | PR #720 | volunteered |
