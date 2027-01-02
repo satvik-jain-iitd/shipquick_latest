@@ -93,3 +93,9 @@ def test_s659_the_preflight_only_reads(monkeypatch, capsys):
     for args in gh.calls:
         assert args[:2] == ["gh", "api"] and args[2] != "graphql", args
         assert not [a for a in args[3:] if a.startswith(("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"))], args
+
+
+def test_s659_a_branch_that_does_not_exist_is_not_blamed_on_the_policy_file(monkeypatch, capsys):
+    gh = Gh(policy=None, fail={"/branches/": "gh: Not Found (HTTP 404)"})
+    code, out = report(monkeypatch, capsys, gh, "nope")
+    assert code == 1 and "nope cannot be read" in out and "required-checks.json" not in out, out
