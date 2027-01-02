@@ -411,3 +411,16 @@ def test_s670_full_evidence_passes_and_tags_nothing(world):
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
     no_tag_anywhere(world)
+
+
+def test_s670_the_old_guards_still_refuse(world):
+    """With full candidate evidence, each older guard still stops the release by itself."""
+    (world["work"] / "app.txt").write_text("dirty\n", encoding="utf-8")
+    refused(world, "not clean")
+    git(world["work"], "checkout", "-q", "app.txt")
+    rewrite(world, "## Rollback", "## Undo")
+    refused(world, "Rollback")
+    rewrite(world, "## Undo", "## Rollback")
+    (world["work"] / "docs" / "demos" / f"{TAG}.md").unlink()
+    commit_and_push(world)
+    refused(world, "is not committed")
