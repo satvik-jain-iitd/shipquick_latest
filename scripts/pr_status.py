@@ -9,6 +9,7 @@ check_closes.py) that reader is used here too.
 """
 import argparse
 import base64
+import datetime
 import fnmatch
 import json
 import re
@@ -145,13 +146,12 @@ def examine(repo, pr, blocked, unknown, notes):
     def load_files():
         files = json.loads(ask(["gh", "api", f"repos/{repo}/pulls/{pr}/files", "--paginate"], "the changed files"))
         paths = [p for f in files for p in (f.get("filename"), f.get("previous_filename")) if p]
-        known["hand"] = next((p for p in paths if p.startswith(".shipquick/") or p in
-                              (".github/workflows/ci.yml", ".github/workflows/shipquick-call.yml")), None)
+        mine = next((p for p in paths if p.startswith(".shipquick/")), None)
+        known["hand"] = mine and f"{mine} is changed, which the gate never merges"
         known["guarded"] = protected(repo, base, paths)
 
     part(load_roles)
     part(load_files)
-    hand = known["hand"]
 
     if view["isDraft"]:
         blocked.append((me, "the pull request is a draft", "mark it ready for review"))
@@ -187,11 +187,13 @@ def examine(repo, pr, blocked, unknown, notes):
             blocked.append(("maintainer", "the ShipQuick gate check did not run", "restore the gate job or its caller"))
         elif gate != "SUCCESS" and not bad:
             blocked.append((me, f"the ShipQuick gate is {gate}", "open its log and fix what it names"))
-        elif gate == "SUCCESS" and not bad and not hand:
-            rc, why = reader("check_gate_contract.py", "--repo", repo, "--sha", head, "--event", "pull_request", "--pr", str(pr),
-                             "--base-ref", base, "--base-sha", view["baseRefOid"])
-            if rc != 0:
-                blocked.append(("maintainer", f"the gate run is not trusted: {why}", "fix what it names and run the checks again"))
+        # the gate's own reader also says when only the owner can merge (a child's judged workflow differs from the kit's)
+        rc, why = reader("check_gate_contract.py", "--repo", repo, "--sha", head, "--event", "pull_request", "--pr", str(pr),
+                         "--base-ref", base, "--base-sha", view["baseRefOid"])
+        if rc != 0 and "owner reviews and merges it" in why:
+            known["hand"] = known["hand"] or why
+        elif rc != 0 and gate == "SUCCESS" and not bad and not known["hand"]:
+            blocked.append(("maintainer", f"the gate run is not trusted: {why}", "fix what it names and run the checks again"))
 
     def check_threads():
         owner, name = repo.split("/")
@@ -217,11 +219,8 @@ def examine(repo, pr, blocked, unknown, notes):
             blocked.append((me, f"the body does not link its story ({p})", "add the Closes line"))
 
     def check_review():
-        data = known["data"]
-        if hand:
-            blocked.append((who("owner"), f"{hand} is changed, which the gate never merges", "check it, then merge by hand"))
-            return
-        if not data or known["approver"] is None:
+        data, hand = known["data"], known["hand"]
+        if not data:
             return
         if not author.startswith(("dependabot", "app/dependabot")) and author not in data["coder"]:
             blocked.append((who("owner"), f"the author {author} is not a coder account", "merge by hand or have a coder open it"))
@@ -243,10 +242,20 @@ def examine(repo, pr, blocked, unknown, notes):
             blocked.append((who("reviewer"), "the approval lacks a `Verdict:` or `Not checked:` line", "approve again with both"))
         if data.get("reviewer_sessions"):
             check_session(repo, pr, body, data["reviewer_sessions"], blocked, who("reviewer"))
-        if known["guarded"]:
+        if hand:   # only after a reviewer approved this head; no other approval is asked for
+            blocked.append((who("owner"), hand, "check it, then merge by hand"))
+        elif known["guarded"]:
             check_protected(view, body, known, blocked, who)
 
-    for fn in (check_behind, check_checks, check_threads, check_feature, check_review):
+    def check_mode():
+        p = run(["bash", str(HERE / "mode.sh"), "get"])
+        mode = p.stdout.strip()
+        if p.returncode != 0 or mode not in ("auto", "semi", "manual"):
+            raise Unknown("the mode is not set or cannot be read")
+        if mode != "auto":
+            blocked.append((who("owner"), f"the mode is {mode}, so no agent merges", "merge by hand"))
+
+    for fn in (check_mode, check_behind, check_checks, check_threads, check_feature, check_review):
         part(fn)
 
     def check_extra():
@@ -274,14 +283,28 @@ def check_session(repo, pr, body, sessions, blocked, reviewer):
 def check_protected(view, approval, known, blocked, who):
     """The gate's protected-path rule (inline bash in review_merge.sh, so written again here)."""
     head, path, approver = view["headRefOid"], known["guarded"], known["approver"]
-    if not re.search(r"^Second review: (?!.*<[^>]*>).{10,}", approval, re.M):
-        blocked.append((who("reviewer"), f"{path} is protected and the approval has no `Second review:` line", "approve again with it"))
+    lines = [line for line in approval.splitlines() if line.startswith("Second review: ")]
+    word = r"[^\W_]{2,}"
+    if not (any("<" not in line and len(line) >= 25 for line in lines)
+            and any(re.search(rf"{word}(?:(?:[^\w]|_)+{word}){{2,}}", line[15:]) for line in lines)):
+        blocked.append((who("reviewer"), f"{path} is protected and the approval has no full `Second review:` line",
+                        "approve again with who reviewed and what they found"))
     if approver:
         mine = [r for r in view["reviews"] if r["state"] != "PENDING" and (r.get("author") or {}).get("login", "").lower() == approver.lower()]
         if not (mine and mine[-1]["state"] == "APPROVED" and mine[-1]["commit"]["oid"] == head):
             blocked.append((f"owner {approver}", f"{path} is protected", "approve the latest commit on GitHub; do not press Merge"))
-    elif not re.search(r"^Owner yes: \d{4}-\d{2}-\d{2} \"", approval, re.M):
+    elif not owner_yes(approval):
         blocked.append((who("owner"), f"{path} is protected", "say yes to the reviewer, who records it in the approval"))
+
+
+def owner_yes(approval):
+    """`Owner yes: <date> "<words>"`, the date today or up to 14 days back (the gate's rule)."""
+    yes = re.compile(r'Owner yes: (\d{4}-\d{2}-\d{2}) "(?=[^"]*[^\W\d_])([^"<>]{2,})"\s*')
+    m = next((m for m in map(yes.fullmatch, approval.splitlines()) if m), None)
+    try:
+        return bool(m) and 0 <= (datetime.date.today() - datetime.date.fromisoformat(m[1])).days <= 14
+    except ValueError:
+        return False
 
 
 def main(argv=None):
