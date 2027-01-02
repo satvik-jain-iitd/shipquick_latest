@@ -25,7 +25,7 @@ Keep the demo note at `docs/demos/<tag>.md` (for example `docs/demos/v0.4.0.md`)
 
 `dev` and `main` must share history, or the release PR is BEHIND and GitHub will not update it.
 1. Cut `release/vX.Y.Z` from `dev`. Merge `main` into it with Git on the Mac. The tree stays the same as `dev`, so the diff to `main` is only the release.
-2. Open the release PR from `release/vX.Y.Z` into `main`. Any merge method works, because step 1 put `main` in the branch. A merge commit is preferred.
+2. Open the release PR from `release/vX.Y.Z` into `main`. Use a merge commit. `release.sh` needs the tested commit named in the release notes to be part of `main`, and a squash drops it (story #670).
 3. Tag `vX.Y.Z` on `main`, then publish the GitHub Release.
 4. Back-merge `main` into `dev` with a PR. Optional. Step 1 of the next release covers it. Do it when `dev` must have the release commit now.
 
