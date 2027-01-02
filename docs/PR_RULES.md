@@ -146,7 +146,8 @@ its own gate off from inside itself:
   so the owner reviews and merges that PR by hand, never an agent.
 - **The owner's own approval (story #689, ADR-026).** When `.shipquick/roles.yml` on the base branch names
   `owner_approver`, the yes is an approving review by that account on the latest commit. An `Owner yes:` line alone is
-  then refused. The `Second review:` line is still needed. That account is never logged in to `gh` and has no token
+  then refused. The `Second review:` line is still needed. Any later review by that account, even a comment, cancels the yes:
+  approve again. That account is never logged in to `gh` and has no token
   on the Mac. Without `owner_approver`, the next rule applies as before.
 - **A protected PR with the owner's yes (story #180, ADR-013).** The reviewer merges it with the gate only when
   the approving review records `Second review: <who, findings>` and `Owner yes: <YYYY-MM-DD> "<his words>"`.

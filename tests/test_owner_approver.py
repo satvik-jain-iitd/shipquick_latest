@@ -62,3 +62,21 @@ def test_s689_with_no_approver_the_old_route_stays(env):
     r, merged = env(pr=pr(body=YES), roles=ROLES, pr_files=PROTECTED)
     assert r.returncode == 0, r.stderr
     refused(*env(pr=pr(review(OWNER)), roles=ROLES, pr_files=PROTECTED), "Owner yes:")
+
+
+def test_s689_a_mistyped_approver_line_never_brings_back_the_text_yes(env):
+    n = OWNER
+    for bad in (f'"owner_approver": {n}\n', f"Owner_Approver: {n}\n", f"owner-approver: {n}\n", f"owner_approvers: {n}\n",
+                f"  - owner_approver: {n}\n", f"\ufeffowner_approver: {n}\n", f"owner_appro\u200bver: {n}\n",
+                f"owner_approver : {n}\n", f"owner_approver: '{n}'\n", "owner_approver: -x\n", "owner_approver: a_b\n",
+                f"owner_approver: {n}\nowner_approver: {n}\n"):
+        r, merged = env(pr=pr(review(n), body=YES), roles=ROLES + bad, pr_files=PROTECTED)
+        assert r.returncode == 1 and "owner_approver must" in r.stderr, (bad, r.stderr)
+        assert "pr merge" not in merged
+    r, merged = env(pr=pr(review(n)), roles=ROLES + f"# the approver is the owner\nowner_approver: {n}   # his own\n", pr_files=PROTECTED)
+    assert r.returncode == 0, r.stderr
+
+
+def test_s689_a_name_that_only_contains_the_approver_name_is_refused(env):
+    for who in (OWNER[:-1], OWNER + "x", "x" + OWNER):
+        refused(*env(pr=pr(review(who)), roles=WITH, pr_files=PROTECTED), f"an approving review by {OWNER}")

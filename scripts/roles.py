@@ -24,6 +24,7 @@ prints nothing and exits 0: the session checks are opt-in.
 import argparse
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 DEFAULT_FILE = ".shipquick/roles.yml"
@@ -31,6 +32,7 @@ SESSION_KEYS = ("coder_sessions", "reviewer_sessions")
 LIST_ITEM = re.compile(r"^\s*-\s*(\S+)\s*$")
 LIST_HEAD = re.compile(r"^(\w+):\s*$")
 SCALAR = re.compile(r"^(\w+):\s*(\S+)\s*$")
+APPROVER_LINE = re.compile(r"owner_approver: *([A-Za-z0-9](?:-?[A-Za-z0-9]){0,38})")
 
 
 def parse(text: str) -> dict:
@@ -78,12 +80,16 @@ def load(path=DEFAULT_FILE) -> dict:
         if name in seen:
             raise ValueError(f"{path}: session {name} appears twice -- one session plays one part (ADR-011)")
         seen.add(name)
-    # story #689: optional. The owner's own account, whose approval is his yes on a protected change. A line that
-    # does not parse must not read as "not set": that would bring back the text yes.
-    text = p.read_text(encoding="utf-8")
-    approver = data.get("owner_approver")
-    if re.search(r"(?m)^\s*owner_approver\b", text) and not isinstance(approver, str):
-        raise ValueError(f"{path}: owner_approver must be one line, `owner_approver: <account>`")
+    # story #689: optional. The owner's own account, whose approval is his yes on a protected change. Any line that
+    # speaks of an approver and is not exactly right refuses: "not set" would bring back the text yes.
+    said = []
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if "approver" in "".join(c for c in line if unicodedata.category(c) != "Cf").lower():   # Cf: zero-width marks
+            said.append(APPROVER_LINE.fullmatch(line))
+    if len(said) > 1 or None in said:
+        raise ValueError(f"{path}: owner_approver must be one line, once, `owner_approver: <GitHub login>`")
+    approver = said[0][1] if said else None
     if approver and approver.lower() in (a.lower() for a in [*data["coder"], *data["reviewer"]]):
         raise ValueError(f"{path}: owner_approver must not be a coder or reviewer account")
     return data
