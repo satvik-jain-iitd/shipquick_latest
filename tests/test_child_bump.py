@@ -251,3 +251,47 @@ def test_s672_only_read_calls_with_the_right_token(stderr, expect, monkeypatch):
     else:
         assert cb.gh_read("repos/o/r", token="CHILD") == expect
     assert seen == [(["gh", "api", "repos/o/r"], "CHILD")]
+
+
+def test_s672_a_private_child_without_a_token_is_unread_and_never_read(tmp_path, capsys):
+    reg = tmp_path / "children.md"
+    reg.write_text("example-org/child-a private\n")
+    calls = []
+    assert cb.run(str(reg), NEW, lambda path, token=None: calls.append(path)) == 0
+    assert calls == []
+    assert "unread: example-org/child-a@default: private, no token" in capsys.readouterr().out
+
+
+def test_s672_a_broken_kit_branch_line_is_unread(tmp_path, capsys):
+    out = plan_run(tmp_path, capsys, repo("child-a", caller_pin=NEW, kit="${{ vars.x }}"))[1].out
+    assert "unread: example-org/child-a@kit: " in out
+
+
+def test_s672_a_kit_branch_that_is_the_default_branch_gives_one_line(tmp_path, capsys):
+    out = plan_run(tmp_path, capsys, repo("child-a", caller_pin=NEW, kit="main", kit_pin=NEW))[1].out
+    assert out.count("example-org/child-a@main") == 1
+    assert out.splitlines()[0] == "summary: 0 bump, 1 current, 0 missing, 0 unread"
+
+
+def test_s672_a_folder_in_place_of_the_submodule_is_missing(tmp_path, capsys):
+    api = repo("child-a", caller_pin=NEW, kit="documents")
+    api["repos/example-org/child-a/contents/knowledge/shipquick_latest?ref=documents"] = {"type": "dir", "sha": NEW}
+    assert "missing: example-org/child-a@documents: " in plan_run(tmp_path, capsys, api)[1].out
+
+
+def test_s672_an_answer_that_is_not_json_is_unread(monkeypatch):
+    monkeypatch.setattr(cb.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "<html>", ""))
+    with pytest.raises(cb.Unread):
+        cb.gh_read("repos/o/r")
+
+
+def test_s672_classic_branch_protection_alone_makes_the_gate_required(tmp_path, capsys):
+    classic = {"required_status_checks": {"checks": [{"context": "shipquick-checks / gate", "app_id": 15368}]}}
+    assert "[gate: required]" in plan_run(tmp_path, capsys, repo("child-a", protection=classic))[1].out
+
+
+def test_s672_missing_alone_warns_and_part_unread_is_not_nothing_read(tmp_path, capsys):
+    got = plan_run(tmp_path, capsys, repo("child-a", caller_pin=None))[1]
+    assert "::warning " in got.err and "1 missing" in got.err
+    got = plan_run(tmp_path, capsys, repo("child-a", caller_pin=NEW), names=("child-a", "child-b"))[1]
+    assert got.out.splitlines()[0] == "summary: 0 bump, 1 current, 0 missing, 1 unread"

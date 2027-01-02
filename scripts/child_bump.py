@@ -8,7 +8,7 @@ Exit 1: the registry is missing or empty. Exit 2: the release sha is not 40 hex 
 
 Known limit: `bump` means "the pin is not the release commit". It does not check whether the pin is older or newer.
 Dry run only: it writes nothing and reads GitHub with the login the scan already uses. A child marked `private` is
-read with the token in SHIPQUICK_CHILD_TOKEN, as the daily scan does. The registry and the caller are read
+read only with the token in SHIPQUICK_CHILD_TOKEN; without it the child is `unread` and no call is made. The registry and the caller are read
 with `read_children`, `read_caller` and `read_pin` of scripts/adoption_scan.py.
 """
 import argparse
@@ -126,6 +126,9 @@ def run(children_path, release_sha, fetch, token=None) -> int:
         return 1
     result = []
     for child, private in children:
+        if private and not token:   # never fall back to the login of whoever runs this
+            result.append((f"{child}@default", "unread", f"private, no token ({adoption_scan.CHILD_TOKEN_ENV} not set)"))
+            continue
         result += targets(child, release_sha, (lambda p: fetch(p, token=token)) if private else fetch)
     n = {w: sum(1 for r in result if r[1] == w) for w in WORDS}
     counts = ", ".join(f"{n[w]} {w}" for w in WORDS)
