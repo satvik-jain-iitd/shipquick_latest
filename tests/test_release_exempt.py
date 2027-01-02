@@ -78,3 +78,35 @@ def test_a_new_line_on_a_release_branch_is_still_checked(repo, check, name, line
     commit(repo, {name: OLD[name], other: line + "\n"})   # old words in a file dev does not have
     r = run(repo, check)
     assert r.returncode == 1 and other in r.stdout and name + ":" not in r.stdout, (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("head, base", [("release", "main"), ("releasex/y", "main"), ("release/v1", "xmain")])
+def test_only_a_release_branch_into_main_is_skipped(repo, head, base):
+    cut(repo, "release/v1")
+    git(repo, "update-ref", "refs/remotes/origin/xmain", "main")
+    for check in CHECKS:
+        assert run(repo, check, base=base, GITHUB_HEAD_REF=head, GITHUB_BASE_REF=base).returncode == 1
+
+
+@pytest.mark.parametrize("name, on_dev, on_release", [
+    ("src/a.ts", "// eslint-disable-next-line\nsafe()\nother()\n", "safe()\n// eslint-disable-next-line\neval(x)\n"),
+    ("src/a.ts", "// eslint-disable-next-line\na()\nb()\n// eslint-disable-next-line\nc()\n",
+     "a()\nb()\n// eslint-disable-next-line\nc()\n// eslint-disable-next-line\neval(x)\n"),
+    (".eslintignore", "dist\nsrc\n", "src\ndist\n"),
+    ('src/q"uote.ts', "x()\n", "// eslint-disable-next-line\nx()\n"),
+    ("src/caf\u00e9.ts", "x()\n", "// eslint-disable-next-line\nx()\n"),
+])
+def test_a_moved_or_swapped_line_is_new(repo, name, on_dev, on_release):
+    commit(repo, {name: on_dev})
+    git(repo, "update-ref", "refs/remotes/origin/dev", "dev")
+    git(repo, "checkout", "-qb", "release/v1", "main")
+    commit(repo, {name: on_release})
+    r = run(repo, CHECKS[0])
+    assert r.returncode == 1, (r.stdout, r.stderr)
+
+
+def test_a_tag_named_like_the_integration_branch_is_not_read(repo):
+    cut(repo, "release/v1", {"src/new.ts": "// eslint-disable-next-line\n"})
+    git(repo, "tag", "origin/dev", "release/v1")
+    r = run(repo, CHECKS[0])
+    assert r.returncode == 1 and "src/new.ts" in r.stdout, (r.stdout, r.stderr)

@@ -6,6 +6,7 @@ Usage: python3 scripts/check_disable_comments.py --base <ref> [--repo <path>] [-
 Exit 0 and "no disable comments on added lines", or exit 1 and the list of hits (first line: a reason).
 """
 import argparse
+import codecs
 import os
 import re
 import subprocess
@@ -26,6 +27,8 @@ def added_lines(diff_text: str):
     for line in diff_text.splitlines():
         if line.startswith("+++ "):
             p = line[4:].strip()
+            if p.startswith('"') and p.endswith('"'):   # git quotes some path names
+                p = codecs.escape_decode(p[1:-1])[0].decode("utf-8", "replace")
             path = None if p == "/dev/null" else re.sub(r"^b/", "", p)
             continue
         if line.startswith("+") and not line.startswith("+++") and path:
@@ -33,20 +36,25 @@ def added_lines(diff_text: str):
     return out
 
 
+def added_diff(repo: str, *refs: str) -> str:
+    """One diff shape for every comparison here: no renames, fixed prefixes, no outside diff tool."""
+    cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv",
+           "--src-prefix=a/", "--dst-prefix=b/", *refs]
+    return subprocess.run(cmd, cwd=repo, capture_output=True, text=True, errors="replace", check=True).stdout
+
+
 def release_filter(repo: str, base: str):
-    """Story #722: in a release into main, a line is old when the integration branch holds it in the same file at
-    least as often. Returns is_old(path, text), or None when this is not a release or there is nothing to compare."""
+    """Story #722: in a release into main, a line is old unless git shows it as added against the integration branch.
+    A moved line is added, so it is new. Returns is_old(path, text), or None when nothing may be skipped."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
     head = os.environ.get("GITHUB_HEAD_REF") or git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     target = os.environ.get("GITHUB_BASE_REF") or base.removeprefix("origin/")
-    if target != "main" or not head.startswith("release/") or git("rev-parse", "-q", "--verify", "origin/dev").returncode:
+    dev = "refs/remotes/origin/dev"   # the full name: a tag called origin/dev must not stand in for the branch
+    if target != "main" or not head.startswith("release/") or git("rev-parse", "-q", "--verify", dev).returncode:
         return None
-
-    def is_old(path, text):
-        here, there = (git("show", f"{ref}:{path}").stdout.splitlines().count(text) for ref in ("HEAD", "origin/dev"))
-        return here <= there
-    return is_old
+    new = set(added_lines(added_diff(repo, dev, "HEAD")))
+    return lambda path, text: (path, text) not in new
 
 
 def check(diff_text: str, pr_body: str, is_old=None) -> str | None:
@@ -71,7 +79,7 @@ def main() -> int:
     ap.add_argument("--repo", default=".")
     ap.add_argument("--body-file")
     a = ap.parse_args()
-    diff = subprocess.run(["git", "diff", "--unified=0", f"{a.base}...HEAD"], cwd=a.repo, capture_output=True, text=True, check=True).stdout
+    diff = added_diff(a.repo, f"{a.base}...HEAD")
     body = open(a.body_file, encoding="utf-8").read() if a.body_file else ""
     is_old = release_filter(a.repo, a.base)
     if is_old:

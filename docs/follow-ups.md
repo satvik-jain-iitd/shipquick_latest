@@ -63,3 +63,5 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | The override list as a symlink is read. Refuse a blob that is not a plain file. | Review of PR #715. | coder | open |
 | 2027-01-02 | `adopt.sh --check` can say adopted for a hook config that pre-commit refuses (`pass_filenames: 0`). It blocks commits, so it fails closed. | Review of PR #715. | coder | open |
 | 2027-01-02 | With PyYAML missing the hook check says ImportError and not what to install. | Review of PR #715. | coder | open |
+| 2027-01-02 | A tag named origin/main wins over the branch in the checks' `--base`. Use full ref names. | Review of PR #724. | coder | open |
+| 2027-01-02 | The release skip reads `origin/dev` only. A child with another integration branch gets no skip. | Review of PR #724. | coder | open |
