@@ -76,7 +76,7 @@ def test_s657_an_unreadable_list_of_changed_files_is_refused():
 @pytest.mark.parametrize("entry", ["./docs/baselines/", "/docs/baselines/", "docs/baselines//", "docs/../docs/baselines/",
                                    "docs\\baselines\\", "docs/baselines/ ", "*.png", "docs/baselines/*.png", "docs/[ab]", "/", " ", "."])
 def test_s657_a_guard_entry_that_can_never_match_is_refused(entry):
-    no("required-checks", src({**GOOD, "guard": [entry]}))
+    no("cannot be read", src({**GOOD, "guard": [entry]}))   # refused by its shape, not because nothing is there at the base
 
 
 @pytest.mark.parametrize("guard", ["docs/baselines", "docs/baselines/"])
