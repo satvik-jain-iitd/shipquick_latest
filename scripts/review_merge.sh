@@ -77,6 +77,7 @@ printf '%s' "$roles_raw" | base64 -d > "$roles_tmp" 2>/dev/null
 coders=$(python3 "$HERE/roles.py" get coder --file "$roles_tmp") || refuse "cannot read coder accounts from $repo's .shipquick/roles.yml"
 reviewers=$(python3 "$HERE/roles.py" get reviewer --file "$roles_tmp") || refuse "cannot read reviewer accounts from $repo's .shipquick/roles.yml"
 reviewer_sessions=$(python3 "$HERE/roles.py" get reviewer_sessions --file "$roles_tmp") || refuse "cannot read reviewer sessions from $repo's .shipquick/roles.yml"
+approver=$(python3 "$HERE/roles.py" get owner_approver --file "$roles_tmp") || refuse "cannot read owner_approver from $repo's .shipquick/roles.yml"
 rm -f "$roles_tmp"
 
 author=$(field .author.login)
@@ -228,7 +229,7 @@ while IFS= read -r f; do
   if protected_match "$f"; then bad_path="$f"; break; fi
 done < <(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files_json")   # a rename away from a protected path is still protected
 # story #180 (S0, ADR-013): a protected PR may merge here only when the approving review on the head
-# records a second review and the owner's own yes. `.shipquick/*` (mode, roles, freeze) never: the owner merges it.
+# records a second review and the owner's own yes (story #689: his own approval, once owner_approver is set). `.shipquick/*` (mode, roles, freeze) never: the owner merges it.
 if [ -n "$bad_path" ]; then
   shipquick_file=$(jq -r '.[] | .filename, (.previous_filename // empty) | select(startswith(".shipquick/"))' <<<"$files_json" | head -1)
   [ -z "$shipquick_file" ] || refuse "protected path, owner merges ($shipquick_file: mode, roles and freeze are the owner's own merge)"
@@ -238,6 +239,13 @@ if [ -n "$bad_path" ]; then
   grep -E '^Second review: ' <<<"$approval" | grep -vE '<[^>]*>' | grep -qE '^Second review: .{10,}' \
     && grep -E '^Second review: ' <<<"$approval" | sed 's/^Second review: //' | grep -qE '[[:alnum:]]{2,}([^[:alnum:]]+[[:alnum:]]{2,}){2,}' \
     || refuse "protected path, owner merges ($bad_path) -- or the approving review records 'Second review: <who, findings>'"
+  if [ -n "$approver" ]; then
+    # story #689: the yes is the owner's own review. His latest review of any kind must be APPROVED on the head.
+    jq -e --arg o "$approver" --arg head "$(field .headRefOid)" \
+      '[.reviews[] | select((.author.login // "" | ascii_downcase) == ($o | ascii_downcase) and .state != "PENDING")]
+       | last | .state == "APPROVED" and .commit.oid == $head' <<<"$json" >/dev/null \
+      || refuse "protected path, owner merges ($bad_path) -- or an approving review by $approver on the latest commit"
+  else
   python3 -c 'import datetime as d, re, sys
 m = [re.fullmatch(r"Owner yes: (\d{4}-\d{2}-\d{2}) \"(?=[^\"]*[^\W\d_])([^\"<>]{2,})\"\s*", l) for l in sys.stdin.read().splitlines()]
 m = next((x for x in m if x), None)
@@ -245,6 +253,7 @@ try: age = (d.date.today() - d.date.fromisoformat(m[1])).days if m else -1
 except ValueError: age = -1
 sys.exit(0 if 0 <= age <= 14 else 1)' <<<"$approval" \
     || refuse "protected path, owner merges ($bad_path) -- or the approving review records 'Owner yes: <YYYY-MM-DD> \"<his words>\"' (a real date, at most 14 days old)"
+  fi
 fi
 
 uat_exempt=0
