@@ -246,3 +246,7 @@ or moved line is still checked. With no `origin/dev`, nothing is skipped.
 
 **With `close-on-merge` off (story #723).** A pull request still names its story: `Refs #N` (or `Closes #N`), one word
 for each number. The story checks read those `Refs` lines. With the flag on, `Refs` links nothing.
+
+## When a pull request does not move (story #667)
+
+Run `python3 scripts/pr_status.py <pr>`. It reads GitHub and prints each blocker, who acts and what to do. It says `unverified` when it cannot read something. It posts nothing and merges nothing. `scripts/review_merge.sh` still decides every merge.
