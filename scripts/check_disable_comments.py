@@ -37,8 +37,8 @@ def added_lines(diff_text: str):
 
 
 def added_diff(repo: str, *refs: str) -> str:
-    """One diff shape for every comparison here: no renames, fixed prefixes, no outside diff tool."""
-    cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv",
+    """One diff shape for every comparison here: fixed prefixes, no outside diff tool."""
+    cmd = ["git", "-c", "core.quotePath=false", "diff", "--unified=0", "--no-ext-diff", "--no-textconv",
            "--src-prefix=a/", "--dst-prefix=b/", *refs]
     return subprocess.run(cmd, cwd=repo, capture_output=True, text=True, errors="replace", check=True).stdout
 
@@ -53,7 +53,7 @@ def release_filter(repo: str, base: str):
     dev = "refs/remotes/origin/dev"   # the full name: a tag called origin/dev must not stand in for the branch
     if target != "main" or not head.startswith("release/") or git("rev-parse", "-q", "--verify", dev).returncode:
         return None
-    new = set(added_lines(added_diff(repo, dev, "HEAD")))
+    new = set(added_lines(added_diff(repo, "--no-renames", dev, "HEAD")))   # a renamed file is new to dev
     return lambda path, text: (path, text) not in new
 
 

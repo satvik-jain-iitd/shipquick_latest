@@ -80,7 +80,7 @@ def test_a_new_line_on_a_release_branch_is_still_checked(repo, check, name, line
     assert r.returncode == 1 and other in r.stdout and name + ":" not in r.stdout, (r.stdout, r.stderr)
 
 
-@pytest.mark.parametrize("head, base", [("release", "main"), ("releasex/y", "main"), ("release/v1", "xmain")])
+@pytest.mark.parametrize("head, base", [("release", "main"), ("releasex/y", "main"), ("x/release/y", "main"), ("release/v1", "xmain")])
 def test_only_a_release_branch_into_main_is_skipped(repo, head, base):
     cut(repo, "release/v1")
     git(repo, "update-ref", "refs/remotes/origin/xmain", "main")
@@ -110,3 +110,13 @@ def test_a_tag_named_like_the_integration_branch_is_not_read(repo):
     git(repo, "tag", "origin/dev", "release/v1")
     r = run(repo, CHECKS[0])
     assert r.returncode == 1 and "src/new.ts" in r.stdout, (r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("check", CHECKS)
+def test_a_plain_rename_on_an_ordinary_branch_still_passes(repo, check):
+    git(repo, "checkout", "-qb", "feat/x", "dev")
+    git(repo, "mv", "src/a.ts", "src/moved.ts")
+    git(repo, "mv", "src/a.css", "src/moved.css")
+    git(repo, "commit", "-qm", "mv")
+    r = run(repo, check, base="dev")
+    assert r.returncode == 0, (r.stdout, r.stderr)
