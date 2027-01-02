@@ -12,7 +12,14 @@
 - [ ] `docs/PROGRESS.md` updated
 
 ## The candidate (story #670)
-Put this section in `docs/RELEASE_NOTES_vX.Y.Z.md`. `release.sh` refuses the tag when a line is empty. Commit only the notes and the demo note after the tested commit.
+Put this section in `docs/RELEASE_NOTES_vX.Y.Z.md`, once. `release.sh` refuses the tag when a line is empty or written twice, or a box is empty.
+
+Order:
+1. Merge the changelog and the trace rows into `dev`.
+2. Take that commit. Run the suite and the UAT on it. It is `Commit:`.
+3. Commit only the notes and the demo note after it. Merge to `main` with a merge commit, not a squash: a squash drops the tested commit.
+
+`UAT:` holds who accepted it and when. ShipQuick has no dev link, so for ShipQuick write the demo run: who ran `docs/demos/vX.Y.Z.md` and when.
 
 ```
 ## Candidate

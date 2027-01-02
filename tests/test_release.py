@@ -21,7 +21,9 @@ case "$*" in
   *"/contents/.github/workflows/ci.yml?"*) printf 'on: push\\njobs:\\n  gate:\\n    if: always()\\n' ;;
   *"/contents/.shipquick/required-checks.json?"*) echo "HTTP 404" >&2; exit 1 ;;   # story #650: no policy
   *"/contents/.github/workflows/checks.yml?"*) printf 'on: workflow_call\\njobs:\\n  gate:\\n    name: gate\\n' ;;
-  *"/actions/runs/1") jq -c --arg sha "$FAKE_GH_CAND" '.workflow_runs[0] | .head_sha = $sha' "$FAKE_GH_RUN" ;;
+  *"/actions/runs/2") jq -c --arg sha "$FAKE_GH_CAND" '.workflow_runs[0] | .head_sha //= $sha' "$FAKE_GH_RUN" ;;
+  *"/actions/runs/2/attempts/"*) jq -c '.jobs[]' "$FAKE_GH_RUN" ;;
+  *"actions/runs?head_sha=$FAKE_GH_CAND&"*) jq -c --arg sha "$FAKE_GH_CAND" '.workflow_runs[] | .head_sha //= $sha' "$FAKE_GH_RUN" ;;
   *"/check-runs"*) echo '{"check_runs":[{"id":9,"name":"gate","conclusion":"success"}]}' ;;   # any workflow can post one
   *"/jobs"*) jq -c '.jobs[]' "$FAKE_GH_JSON" ;;
   *"actions/runs?head_sha=$FAKE_GH_SHA&"*) jq -c --arg sha "$FAKE_GH_SHA" '.workflow_runs[] | .head_sha = $sha' "$FAKE_GH_JSON" ;;
@@ -47,7 +49,7 @@ def check_runs(*runs, **run):
 
 
 def candidate(commit, **change):
-    lines = {"Commit": commit, "Gate run": "1", "Suite": "full suite, green", "UAT": "done by the owner",
+    lines = {"Commit": commit, "Gate run": "2", "Suite": "full suite, green", "UAT": "done by the owner",
              "Environment": "none", "Train": "none", "Known defects": "none", **change}
     return "\n## Candidate\n\n" + "".join(f"{k}: {v}\n" for k, v in lines.items()) + "- [x] the demo was run\n"
 
@@ -86,7 +88,7 @@ def world(tmp_path):
     checks = tmp_path / "checks.json"
     checks.write_text(check_runs(("gate", "completed", "success")), encoding="utf-8")
     cand_run = tmp_path / "cand_run.json"   # the run named in the notes, apart from the run of HEAD
-    cand_run.write_text(check_runs(("gate", "completed", "success")), encoding="utf-8")
+    cand_run.write_text(check_runs(("gate", "completed", "success"), id=2), encoding="utf-8")
     log = tmp_path / "gh.log"
     log.write_text("", encoding="utf-8")
     git(work, "remote", "set-url", "origin", f"https://github.com/{REPO}.git")
@@ -177,6 +179,7 @@ def test_s324_the_shipquick_checks_gate_name_also_counts(world):
     retest(world)
     used = [{"path": f"{REPO}/.github/workflows/checks.yml@{'c' * 40}", "sha": "c" * 40}]
     world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml", referenced_workflows=used), encoding="utf-8")
+    world["cand_run"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), id=2, path=".github/workflows/shipquick-call.yml", referenced_workflows=used), encoding="utf-8")
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
 
@@ -369,13 +372,14 @@ def test_s670_a_candidate_that_is_not_in_head_is_refused(world):
 
 
 @pytest.mark.parametrize("change", [{"conclusion": "failure"}, {"event": "pull_request"}, {"head_branch": "feat/x"},
-                                    {"path": ".github/workflows/other.yml"}, {"head_repository": {"full_name": "x/y"}}])
+                                    {"path": ".github/workflows/other.yml"}, {"head_repository": {"full_name": "x/y"}}, {"head_sha": "2" * 40},
+                                    {"status": "in_progress", "conclusion": None}, {"id": 3}])
 def test_s670_a_typed_gate_run_is_checked_on_github(world, change):
-    data = json.loads(world["checks"].read_text())
+    data = json.loads(world["cand_run"].read_text())
     data["workflow_runs"][0].update(change)
     bad = world["bin"].parent / "bad.json"
     bad.write_text(json.dumps(data), encoding="utf-8")
-    refused(world, "gate run 1 is not", cand_run=bad)
+    refused(world, "not a push run on main or dev" if "head_sha" in change else "gate run 2", cand_run=bad)
 
 
 def test_s670_freeze_train_or_uat_stops_the_release(world):
@@ -424,3 +428,54 @@ def test_s670_the_old_guards_still_refuse(world):
     (world["work"] / "docs" / "demos" / f"{TAG}.md").unlink()
     commit_and_push(world)
     refused(world, "is not committed")
+
+
+@pytest.mark.parametrize("line", ["  - [ ] a step", "* [ ] a step", "+ [ ] a step", "- [] a step", "1. [ ] a step", "- [-] a step", "> - [ ] a step"])
+def test_s670_every_kind_of_empty_box_is_refused(world, line):
+    rewrite(world, "- [x] the demo was run", "- [x] the demo was run\n" + line)
+    refused(world, "not ticked")
+
+
+def test_s670_no_box_at_all_is_refused(world):
+    rewrite(world, "- [x] the demo was run", "the demo was run")
+    refused(world, "no ticked UAT line")
+
+
+def test_s670_an_empty_box_in_a_long_section_is_refused(world):
+    rewrite(world, "- [x] the demo was run", "- [ ] first\n" + "- [x] step\n" * 20000)
+    refused(world, "not ticked")
+
+
+@pytest.mark.parametrize("extra", ["UAT: rejected", "Commit: " + "1" * 40, "## Other\n\n## Candidate"])
+def test_s670_a_repeated_key_or_section_is_refused(world, extra):
+    rewrite(world, "- [x] the demo was run", "- [x] the demo was run\n" + extra)
+    refused(world, "more than once" if ":" in extra else "more than one")
+
+
+def test_s670_a_file_moved_onto_the_demo_note_is_stale(world):
+    git(world["work"], "rm", "-q", f"docs/demos/{TAG}.md")   # no demo note at the candidate, so git can call it a rename
+    git(world["work"], "commit", "-qm", "chore: no demo yet")
+    retest(world)
+    (world["work"] / "docs" / "demos").mkdir(exist_ok=True)
+    git(world["work"], "mv", "app.txt", f"docs/demos/{TAG}.md")
+    commit_and_push(world)
+    refused(world, "stale: app.txt")
+
+
+def test_s670_a_submodule_bump_after_the_candidate_is_stale(world):
+    work = world["work"]
+    (work / ".gitmodules").write_text('[submodule "kit"]\n\tpath = kit\n\turl = https://example.invalid/kit.git\n\tignore = all\n', encoding="utf-8")
+    (work / "kit").mkdir()
+    git(work, "add", ".gitmodules")
+    git(work, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},kit")
+    git(work, "commit", "-qm", "chore: kit")
+    retest(world)
+    git(work, "update-index", "--cacheinfo", f"160000,{'2' * 40},kit")
+    git(work, "commit", "-qm", "chore: bump")
+    git(work, "push", "-q", str(world["origin"]), "dev", "dev:main")
+    world["head"] = git(work, "rev-parse", "HEAD")
+    refused(world, "stale: kit")
+
+
+def test_s670_the_unproven_lines_are_named(world):
+    assert "not checked by machine: Suite, UAT, Environment, Known defects" in run(world, TAG, "--dry-run").stdout
