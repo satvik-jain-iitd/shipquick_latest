@@ -374,5 +374,6 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | Story #657: the contract for a replacement screens check, with coverage drift and guarded files. | shipquick-dev | script, tests, ADR | PR for #657 | asked |
 | - | 2027-01-01 | Story #663: the adoption job accepts a declared replacement of the screens check and says it is proven only at a gate merge. | shipquick-dev | script, workflow, tests | PR for #663 | asked |
 | - | 2027-01-02 | Story #659: a read-only preflight that says which checks can be required on a branch, and in what order. | shipquick-dev | script, tests | PR for #659 | asked |
+| - | 2027-01-02 | Story #716: the CI test step runs with four workers; a failing test still fails the job. | shipquick-dev | workflow, tests | PR for #716 | asked |
 | - | 2027-01-02 | Story #658: a list on the kit branch names the gate files a code branch may change; the checked-out kit folder must match the pin. | shipquick-dev | script, tests, ADR-025 | PR for #658 | asked |
 | - | 2027-01-02 | Story #689: on a protected change the owner's approving review replaces the text yes. | shipquick-dev | script, tests, ADR-026 | PR #720 | volunteered |
