@@ -40,3 +40,9 @@ def test_a_short_board_keeps_one_column_per_kind():
 def test_a_board_too_wide_to_draw_is_a_problem():
     _, _, _, problems = board(rows("owner", 600))
     assert any("wider than" in p for p in problems), problems
+
+
+def test_one_row_taller_than_the_limit_stays_in_its_own_column():
+    data = [{"date": "2026-11-01", "kind": "owner", "text": "word " * 3000}]
+    html, _, h, _ = board(data)
+    assert h > cs.LEARN_MAX_H and ", more" not in html and lefts(html) == {cs.LEARN_PAD}, (h, lefts(html))
