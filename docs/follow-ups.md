@@ -75,3 +75,7 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | Add `.shipquick/**` to the change map free list: a roles-only PR ran `ui-ios-snapshots` for 10m11s. | Review of PR #724. | coder | open |
 | 2027-01-02 | On an already merged pull request the gate says no `gate` check ran. Say that it is merged. | Review of PR #724. | coder | open |
 | 2027-01-02 | `review_merge.sh` and the issue closer read `close-on-merge` from the base branch, CI from the kit branch. Needs its own story. | Story #723. | coder | open |
+| 2027-01-02 | ci.yml check_closes reads the pull request's own flag file. | Review of PR #726. | coder | open |
+| 2027-01-02 | With `gh` missing the story checks end in a traceback. | Review of PR #726. | coder | open |
+| 2027-01-02 | sprint_metrics.py reads closing words only, not `Refs`. | Review of PR #726. | coder | open |
+| 2027-01-02 | With the flag on, a features.json HTTP 500 now fails a body that only says `see refs #9`. | Review of PR #726. | coder | open |

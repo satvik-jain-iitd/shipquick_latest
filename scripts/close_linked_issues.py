@@ -43,6 +43,10 @@ def closing_on() -> bool:
     kit, why = kit_branch(out.stdout if out.returncode == 0 else "")
     if why:
         raise FeaturesError(why)
+    if kit:   # a missing branch answers 404 for the flag file too, which would read as "on"
+        found = subprocess.run(["gh", "api", f"repos/{repo}/branches/{kit}"], capture_output=True, text=True)
+        if found.returncode != 0:
+            raise FeaturesError(f"cannot read the kit branch {kit}: {found.stderr.strip()}")
     return remote_flag(repo, kit or base, "close-on-merge")
 
 
@@ -52,6 +56,18 @@ def story_numbers(body: str) -> list[str]:
     if REF.search(body) and not closing_on():   # no Refs in the body: no flag is read
         found += REF.findall(body)
     return list(dict.fromkeys(found))
+
+
+def say_if_nothing_checked(checked: bool) -> None:
+    """Story #723: with close-on-merge off, a check that read no story says so. A message only: it never fails."""
+    if checked:
+        return
+    try:
+        off = not closing_on()
+    except FeaturesError:
+        return
+    if off:
+        print("no named issue is a user story: nothing was checked")
 
 
 def gh(*args):

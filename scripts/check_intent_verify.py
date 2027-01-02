@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-from close_linked_issues import story_numbers   # one rule for "this body names a story"
+from close_linked_issues import say_if_nothing_checked, story_numbers   # one rule for "this body names a story"
 from features import FeaturesError
 
 # the line starts the comment's own line (no quote mark) and ends after the date; bold marks, spaces and a carriage return (browser line endings) are allowed
@@ -40,6 +40,7 @@ def check_pr_body(body: str, author: str, reviewers: set) -> str | None:
         numbers = story_numbers(body)
     except FeaturesError as e:
         return f"cannot tell whether `Refs` names a story: {e}"
+    checked = False
     for n in numbers:
         out = subprocess.run(["gh", "issue", "view", n, "--json", "labels,body,createdAt,comments"], capture_output=True, text=True)
         if out.returncode != 0:
@@ -47,6 +48,7 @@ def check_pr_body(body: str, author: str, reviewers: set) -> str | None:
         info = json.loads(out.stdout)
         if "user-story" not in {l["name"] for l in info["labels"]}:
             continue
+        checked = True
         if (info.get("createdAt") or "")[:10] < RULE_DATE:
             print(f"skip #{n}: story created before {RULE_DATE}, when the intent gate began")
             continue
@@ -57,6 +59,7 @@ def check_pr_body(body: str, author: str, reviewers: set) -> str | None:
         why = check_comments(info.get("comments") or [], author, reviewers)
         if why:
             return f"issue #{n}: {why}"
+    say_if_nothing_checked(checked)
     return None
 
 

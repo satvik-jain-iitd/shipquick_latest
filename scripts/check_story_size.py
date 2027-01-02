@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-from close_linked_issues import story_numbers   # one rule for "this body names a story"
+from close_linked_issues import say_if_nothing_checked, story_numbers   # one rule for "this body names a story"
 from features import FeaturesError
 
 INLINE = re.compile(r"^[\s>*_-]*size[*_]*\s*:[*_]*\s*(.*)$", re.I | re.M)
@@ -61,6 +61,7 @@ def check_pr_body(body: str) -> str | None:
         numbers = story_numbers(body)
     except FeaturesError as e:
         return f"cannot tell whether `Refs` names a story: {e}"
+    checked = False
     for n in numbers:
         out = subprocess.run(["gh", "issue", "view", n, "--json", "labels,body,createdAt"], capture_output=True, text=True)
         if out.returncode != 0:
@@ -68,12 +69,14 @@ def check_pr_body(body: str) -> str | None:
         info = json.loads(out.stdout)
         if "user-story" not in {l["name"] for l in info["labels"]}:
             continue
+        checked = True
         if (info.get("createdAt") or "")[:10] < RULE_DATE:   # ISO dates compare as text
             print(f"skip #{n}: story created before {RULE_DATE}, when the size gate began")
             continue
         why = check(info["body"] or "")
         if why:
             return f"issue #{n}: {why}"
+    say_if_nothing_checked(checked)
     return None
 
 

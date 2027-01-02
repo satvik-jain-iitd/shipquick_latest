@@ -17,7 +17,10 @@ GH = """#!/usr/bin/env bash
 echo "$*" >> "$STUB/calls"
 case "$*" in
   issue\\ view*) cat "$STUB/issue" ;;
-  *shipquick-call.yml*) [ -f "$STUB/caller" ] && cat "$STUB/caller" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+  pr\\ view*) echo '{"state":"MERGED","baseRefName":"dev","body":"Closes #9\\nRefs #9\\n"}' ;;
+  "api repos/{owner}/{repo}") echo '{"default_branch":"main"}' ;;
+  *repos/o/r/branches/documents*) echo '{}' ;;
+  *shipquick-call.yml*) [ -f "$STUB/caller_500" ] && { echo "gh: HTTP 500" >&2; exit 1; }; [ -f "$STUB/caller" ] && cat "$STUB/caller" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *features.json?ref=*) f="$STUB/flags-${2##*ref=}"; f="${f%% *}"; [ -f "$f" ] && cat "$f" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -88,10 +91,37 @@ def test_refs_alone_is_no_link_when_closing_is_on(world, script):
     assert world("check_closes.py", "Refs #9\n", flags=ON).returncode == 1
 
 
-def test_the_closer_closes_nothing_when_closing_is_off():
-    from importlib import util
-    spec = util.spec_from_file_location("closer", SCRIPTS / "close_linked_issues.py")
-    import sys
-    sys.path.insert(0, str(SCRIPTS))
-    closer = util.module_from_spec(spec); spec.loader.exec_module(closer)
-    assert closer.LINK.findall("Refs #9\nReferences #10\n") == []   # the closer only ever reads closing words
+def test_the_closer_closes_nothing_when_closing_is_off(tmp_path):
+    (tmp_path / "gh").write_text(GH); (tmp_path / "gh").chmod(0o755)
+    (tmp_path / "flags-dev").write_text(base64.b64encode(OFF.encode()).decode())
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STUB": str(tmp_path)}
+    r = subprocess.run(["python3", str(SCRIPTS / "close_linked_issues.py"), "12", "--yes"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "closing nothing" in r.stdout, (r.stdout, r.stderr)
+    assert "issue" not in (tmp_path / "calls").read_text()
+
+
+@pytest.mark.parametrize("script", STORY_CHECKS)
+def test_an_unknown_flag_fails_and_never_passes(world, script, tmp_path):
+    def failed(r, why):
+        assert r.returncode == 1 and why in r.stdout + r.stderr and "Traceback" not in r.stderr, (r.stdout, r.stderr)
+    failed(world(script, "Refs #9\n", flags="{oops"), "cannot tell")
+    failed(world(script, "Refs #9\n", ci={"main": OFF}, caller="x: 1\n  kit_branch: ${{ inputs.k }}\n"), "kit_branch")
+    failed(world(script, "Refs #9\n", ci={"main": OFF}, caller="  kit_branch: gone\n"), "gone")   # named and missing
+    (tmp_path / "stub" / "caller_500").write_text("1")
+    failed(world(script, "Refs #9\n", ci={"main": OFF}), "shipquick-call.yml")
+
+
+@pytest.mark.parametrize("script", STORY_CHECKS)
+def test_refs_needs_a_hash_and_says_when_nothing_was_checked(world, script, tmp_path):
+    r = world(script, "Refs 9\n", flags=OFF)
+    assert r.returncode == 0 and "nothing was checked" in r.stdout, (r.stdout, r.stderr)
+    (tmp_path / "stub" / "issue").write_text(BAD.replace("user-story", "bug"))
+    r = world(script, "Refs #9\n", flags=OFF)
+    assert r.returncode == 0 and "nothing was checked" in r.stdout, (r.stdout, r.stderr)
+    assert "nothing was checked" not in world(script, "Closes #9\n", flags=ON).stdout
+
+
+@pytest.mark.parametrize("script", STORY_CHECKS)
+def test_the_flag_is_not_read_for_a_story_named_with_closes(world, script, tmp_path):
+    world(script, "Closes #9\n", ci={"main": OFF})
+    assert "features.json" not in (tmp_path / "stub" / "calls").read_text()
