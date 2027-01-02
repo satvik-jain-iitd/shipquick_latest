@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_disable_comments import release_filter
+
 HERE = Path(__file__).resolve().parent
 ALLOWLIST_NAME = "scripts/design_token_files.txt"
 WEB_EXT = re.compile(r"\.(css|ts|tsx|astro|vue|svelte)$")
@@ -85,10 +87,10 @@ def read_allowlist(path) -> list[str]:
     return [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
 
 
-def check(diff_text: str, allow: list[str]) -> str | None:
+def check(diff_text: str, allow: list[str], is_old=None) -> str | None:
     hits = []
     for path, n, text in added_lines(diff_text):
-        if not WEB_EXT.search(path) or any(fnmatch.fnmatchcase(path, g) for g in allow):
+        if not WEB_EXT.search(path) or any(fnmatch.fnmatchcase(path, g) for g in allow) or (is_old and is_old(path, text)):
             continue
         parts = path.split("/")
         if parts[0] in ("tests", "test") and "fixtures" in parts[1:-1]:   # test data, bad on purpose; a release PR diffs against main and would count it as added
@@ -118,7 +120,10 @@ def main() -> int:
         diff = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, check=True).stdout
     files = a.allowlist or list(dict.fromkeys([str(HERE / "design_token_files.txt"), str(Path(a.repo).resolve() / ALLOWLIST_NAME)]))
     allow = [g for f in files for g in read_allowlist(f)]
-    why = check(diff, allow)
+    is_old = release_filter(a.repo, a.base) if a.base and not a.diff_file else None
+    if is_old:
+        print("release into main: lines already on origin/dev are skipped")
+    why = check(diff, allow, is_old)
     print(why or "no design literals on added lines")
     return 1 if why else 0
 

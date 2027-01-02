@@ -234,3 +234,7 @@ The push scan and the CI scan use gitleaks. A clean result does not cover the it
 - A token with no vendor rule of its own, such as a Supabase access token. It is found only when a word such as `token` or `key` sits near it.
 
 `tests/test_secrets_coverage.py` proves each line. When the scan learns one of them, its test fails: then update this list.
+
+**Release into `main` (story #722).** `disable-comments` and the literal step of `design-tokens` skip a line on a
+`release/*` branch into `main` when `dev` holds that line in the same file at least as often. A new line is still
+checked. With no `origin/dev`, nothing is skipped.

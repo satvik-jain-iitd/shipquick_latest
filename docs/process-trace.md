@@ -375,3 +375,4 @@ A new row writes `-` in the `#` column (the order is the file order, so rows add
 | - | 2027-01-01 | Story #663: the adoption job accepts a declared replacement of the screens check and says it is proven only at a gate merge. | shipquick-dev | script, workflow, tests | PR for #663 | asked |
 | - | 2027-01-02 | Story #659: a read-only preflight that says which checks can be required on a branch, and in what order. | shipquick-dev | script, tests | PR for #659 | asked |
 | - | 2027-01-02 | Story #658: a list on the kit branch names the gate files a code branch may change; the checked-out kit folder must match the pin. | shipquick-dev | script, tests, ADR-025 | PR for #658 | asked |
+| - | 2027-01-02 | Story #722: a release into main no longer counts lines already on dev. | shipquick-dev | scripts, tests | PR for #722 | volunteered |

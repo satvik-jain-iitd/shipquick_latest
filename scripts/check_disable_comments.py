@@ -6,6 +6,7 @@ Usage: python3 scripts/check_disable_comments.py --base <ref> [--repo <path>] [-
 Exit 0 and "no disable comments on added lines", or exit 1 and the list of hits (first line: a reason).
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -32,9 +33,27 @@ def added_lines(diff_text: str):
     return out
 
 
-def check(diff_text: str, pr_body: str) -> str | None:
+def release_filter(repo: str, base: str):
+    """Story #722: in a release into main, a line is old when the integration branch holds it in the same file at
+    least as often. Returns is_old(path, text), or None when this is not a release or there is nothing to compare."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+    head = os.environ.get("GITHUB_HEAD_REF") or git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    target = os.environ.get("GITHUB_BASE_REF") or base.removeprefix("origin/")
+    if target != "main" or not head.startswith("release/") or git("rev-parse", "-q", "--verify", "origin/dev").returncode:
+        return None
+
+    def is_old(path, text):
+        here, there = (git("show", f"{ref}:{path}").stdout.splitlines().count(text) for ref in ("HEAD", "origin/dev"))
+        return here <= there
+    return is_old
+
+
+def check(diff_text: str, pr_body: str, is_old=None) -> str | None:
     hits = []
     for path, text in added_lines(diff_text):
+        if is_old and is_old(path, text):
+            continue
         if CODE_EXT.search(path) and DISABLE.search(text):
             hits.append(f"{path}: {text.strip()[:80]}")
         elif IGNORE_FILE.search(path) and text.strip() and not text.strip().startswith("#"):
@@ -54,7 +73,10 @@ def main() -> int:
     a = ap.parse_args()
     diff = subprocess.run(["git", "diff", "--unified=0", f"{a.base}...HEAD"], cwd=a.repo, capture_output=True, text=True, check=True).stdout
     body = open(a.body_file, encoding="utf-8").read() if a.body_file else ""
-    why = check(diff, body)
+    is_old = release_filter(a.repo, a.base)
+    if is_old:
+        print("release into main: lines already on origin/dev are skipped")
+    why = check(diff, body, is_old)
     print(why or "no disable comments on added lines")
     return 1 if why else 0
 
