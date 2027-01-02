@@ -67,8 +67,8 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="append", default=[])
     a = ap.parse_args(argv)
     try:
+        now = required_now(a.repo, a.branch)   # first: a missing branch must not read as a missing policy file
         want, reason = proposed(a.repo, a.branch, a.check)
-        now = required_now(a.repo, a.branch)
         seen = seen_checks(a.repo, a.branch) if want else set()
     except (gate.Refuse, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         print(f"{a.branch}: not verified. {e}")
