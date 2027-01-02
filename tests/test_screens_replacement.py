@@ -63,3 +63,8 @@ def test_s663_a_missing_browser_job_blocks_the_merge():
     assert merge(source, jobs=[job(n) for n in two["jobs"]]) == 1
     no("webkit", source, jobs=(job("browser (chromium)"),))
     no("webkit", source, jobs=(job("browser (chromium)"), job("browser (webkit)", "skipped")))
+
+
+def test_s663_a_branch_that_differs_only_in_case_has_no_replacement(tmp_path, capsys):
+    code, out = adopt(tmp_path, capsys, DECLARED, branch="Dev")
+    assert code == 1 and NOT_WIRED in out, out
