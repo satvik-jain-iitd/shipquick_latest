@@ -1,4 +1,7 @@
 """Story #689: on a protected change, the owner's yes is an approving review by the owner's own account on the head."""
+import subprocess
+from pathlib import Path
+
 from test_review_merge import PROTECTED, REVIEWER, YES, env, good, refused   # noqa: F401 (env is a fixture)
 
 OWNER = "owner-person"
@@ -80,3 +83,11 @@ def test_s689_a_mistyped_approver_line_never_brings_back_the_text_yes(env):
 def test_s689_a_name_that_only_contains_the_approver_name_is_refused(env):
     for who in (OWNER[:-1], OWNER + "x", "x" + OWNER):
         refused(*env(pr=pr(review(who)), roles=WITH, pr_files=PROTECTED), f"an approving review by {OWNER}")
+
+
+def test_s689_this_repo_names_its_owner_approver():
+    """The kit's own roles.yml must keep the key: without it a typed `Owner yes:` line counts again."""
+    root = Path(__file__).resolve().parent.parent
+    r = subprocess.run(["python3", str(root / "scripts" / "roles.py"), "get", "owner_approver", "--file",
+                        str(root / ".shipquick" / "roles.yml")], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip(), (r.stdout, r.stderr)
