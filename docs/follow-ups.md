@@ -73,3 +73,5 @@ Every follow-up that is not in a story goes here. Never delete a row; mark it do
 | 2027-01-02 | A new line put between an old switch-off comment and its code is not seen. Same on `dev`. | Review of PR #724. | coder | open |
 | 2027-01-02 | An added line that reads `++ b/x` switches the path the checks report. Same on `dev`. | Review of PR #724. | coder | open |
 | 2027-01-02 | Add `.shipquick/**` to the change map free list: a roles-only PR ran `ui-ios-snapshots` for 10m11s. | Review of PR #724. | coder | open |
+| 2027-01-02 | On an already merged pull request the gate says no `gate` check ran. Say that it is merged. | Review of PR #724. | coder | open |
+| 2027-01-02 | `review_merge.sh` and the issue closer read `close-on-merge` from the base branch, CI from the kit branch. Needs its own story. | Story #723. | coder | open |

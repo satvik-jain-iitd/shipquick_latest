@@ -8,7 +8,8 @@ this loop; moving them here is a separate story (#564 review point 4).
 import json
 import subprocess
 
-from close_linked_issues import LINK   # one rule for "this body links an issue"
+from close_linked_issues import story_numbers   # one rule for "this body names a story"
+from features import FeaturesError
 
 
 class StoryReadError(Exception):
@@ -16,7 +17,11 @@ class StoryReadError(Exception):
 
 
 def linked_stories(body: str, rule_date: str, fields: str = "labels,body,createdAt"):
-    for n in dict.fromkeys(LINK.findall(body)):
+    try:
+        numbers = story_numbers(body)
+    except FeaturesError as e:
+        raise StoryReadError(f"cannot tell whether `Refs` names a story: {e}") from e
+    for n in numbers:
         out = subprocess.run(["gh", "issue", "view", n, "--json", fields], capture_output=True, text=True)
         if out.returncode != 0:
             raise StoryReadError(f"could not read issue #{n}: {out.stderr.strip()}")

@@ -28,7 +28,7 @@ F4 to F8 of epic #86 land, turning any other flag off changes nothing, so nothin
 |---|---|---|---|---|
 | `roadmap` | Live roadmap | Builds a page from your issues and pull requests that shows what is done, what is now and what is next. | No roadmap page is built or updated. Nothing else changes. | on |
 | `hosted-roadmap` | Hosted roadmap page | Reserved for a roadmap page on the web that anyone with the link can open. Nothing uses it yet. | Nothing changes, because no hosted page exists yet. | off |
-| `close-on-merge` | Close issues on merge | Closes the story issue a pull request names with Closes #N once it is merged, and asks every pull request to name one. | Issues stay open after a merge and a pull request need not name one. You close them by hand. | on |
+| `close-on-merge` | Close issues on merge | Closes the story issue a pull request names with Closes #N once it is merged, and asks every pull request to name one. | Issues stay open after a merge and a pull request names its story with Refs #N. You close them by hand. | on |
 
 ## Merging and modes
 
