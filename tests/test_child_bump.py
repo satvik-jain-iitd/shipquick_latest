@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import adoption_scan as scan  # noqa: E402
@@ -36,18 +38,6 @@ def test_a_pin_that_differs_from_the_release_is_a_bump():
 
 def test_a_pin_equal_to_the_release_is_current():
     assert cb.plan([("example-org/child-a", NEW, "")], NEW)[0][1] == "current"
-
-
-def test_an_unread_child_is_named_and_the_run_exits_1(tmp_path, capsys):
-    reg = tmp_path / "children.md"
-    reg.write_text("example-org/child-a\nexample-org/child-b\n")
-    fetch = fake_fetch({"child-a": OLD, "child-b": None})
-    rc = cb.run(str(reg), NEW, fetch)
-    out = capsys.readouterr().out
-    assert rc == 1
-    assert "example-org/child-a" in out and "bump" in out
-    assert "example-org/child-b" in out and "unread" in out
-    assert out.strip().splitlines()[-1] == "summary: 1 bump, 0 current, 1 unread"
 
 
 def test_a_missing_or_empty_registry_exits_1(tmp_path, capsys):
@@ -149,3 +139,115 @@ def test_the_workflow_step_has_the_workflow_token_for_public_children():
     # without GH_TOKEN, gh cannot read any public child on a runner and every child is `unread`
     text = WF.read_text()
     assert "GH_TOKEN: ${{ github.token }}" in text.split("env:", 1)[1].split("run:", 1)[0]
+
+
+KIT = "c" * 40
+
+
+def repo(name, caller_pin=OLD, kit="", kit_pin=None, rules=None, protection=None):
+    """API answers for one child. A value that is an Exception is raised; a path not listed is a 404 (None)."""
+    base = f"repos/example-org/{name}"
+    call = f"with:\n  shipquick_ref: {caller_pin}\n" + (f"  kit_branch: {kit}\n" if kit else "")
+    out = {base: {"default_branch": "main"}, f"{base}/rules/branches/main": [] if rules is None else rules,
+           f"{base}/branches/main/protection": {} if protection is None else protection}
+    if caller_pin is not None:
+        out[f"{base}/contents/.github/workflows/shipquick-call.yml?ref=main"] = {"content": base64.b64encode(call.encode()).decode()}
+    if kit:
+        out[f"{base}/branches/{kit}"] = {"name": kit}
+        if kit_pin:
+            out[f"{base}/contents/knowledge/shipquick_latest?ref={kit}"] = {"type": "submodule", "sha": kit_pin}
+    return out
+
+
+def plan_run(tmp_path, capsys, api, names=("child-a",)):
+    reg = tmp_path / "children.md"
+    reg.write_text("".join(f"example-org/{n}\n" for n in names))
+
+    def fetch(path):
+        got = api.get(path)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    rc = cb.run(str(reg), NEW, fetch)
+    return rc, capsys.readouterr()
+
+
+def test_s672_each_active_target_has_its_own_line(tmp_path, capsys):
+    rc, out = plan_run(tmp_path, capsys, repo("child-a", caller_pin=NEW, kit="documents", kit_pin=KIT))
+    assert f"current: example-org/child-a@main: {NEW}" in out.out
+    assert f"bump: example-org/child-a@documents: {KIT} -> {NEW}" in out.out
+    assert out.out.splitlines()[0] == "summary: 1 bump, 1 current, 0 missing, 0 unread"
+
+
+@pytest.mark.parametrize("api,line", [
+    (repo("child-a", caller_pin=None), "missing: example-org/child-a@main: "),
+    (repo("child-a", caller_pin="main"), "missing: example-org/child-a@main: "),
+    (repo("child-a", caller_pin=NEW, kit="documents"), "missing: example-org/child-a@documents: "),
+])
+def test_s672_a_missing_caller_or_pin_is_never_current(api, line, tmp_path, capsys):
+    out = plan_run(tmp_path, capsys, api)[1].out
+    assert line in out and line.replace("missing", "current") not in out, out
+
+
+@pytest.mark.parametrize("path,target", [
+    ("", "default"), ("/contents/.github/workflows/shipquick-call.yml?ref=main", "main"),
+    ("/branches/documents", "documents"), ("/contents/knowledge/shipquick_latest?ref=documents", "documents"),
+])
+def test_s672_an_unread_target_is_never_current_or_missing(path, target, tmp_path, capsys):
+    api = repo("child-a", caller_pin=NEW, kit="documents", kit_pin=NEW)
+    api["repos/example-org/child-a" + path] = cb.Unread("HTTP 502")
+    out = plan_run(tmp_path, capsys, api)[1].out
+    assert f"unread: example-org/child-a@{target}" in out, out
+    assert f"current: example-org/child-a@{target}" not in out and "missing:" not in out
+    assert "0 missing, 1 unread" in out.splitlines()[0]
+
+
+def test_s672_a_kit_branch_that_is_not_there_is_unread(tmp_path, capsys):
+    api = repo("child-a", caller_pin=NEW, kit="documents", kit_pin=NEW)
+    del api["repos/example-org/child-a/branches/documents"]
+    assert "unread: example-org/child-a@documents" in plan_run(tmp_path, capsys, api)[1].out
+
+
+GATE_RULE = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+    {"context": "shipquick-checks / gate", "integration_id": 15368}]}}]
+
+
+@pytest.mark.parametrize("key,value,word", [
+    (None, None, "not required"), ("rules/branches/main", cb.Unread("403"), "unknown"), ("rules/branches/main", None, "unknown"),
+    ("branches/main/protection", cb.Unread("403"), "unknown"), ("branches/main/protection", None, "unknown"),
+    ("rules/branches/main", GATE_RULE, "required"),
+])
+def test_s672_unreadable_gate_rules_are_unknown(key, value, word, tmp_path, capsys):
+    api = repo("child-a")
+    if key:
+        api[f"repos/example-org/child-a/{key}"] = value
+    assert f"[gate: {word}]" in plan_run(tmp_path, capsys, api)[1].out
+
+
+def test_s672_unread_is_a_visible_warning_and_not_a_failure(tmp_path, capsys):
+    rc, got = plan_run(tmp_path, capsys, {}, names=("child-a", "child-b"))
+    assert rc == 0
+    assert got.out.splitlines()[0] == "NOTHING READ. summary: 0 bump, 0 current, 0 missing, 2 unread"
+    assert "::warning " in got.err and "2 unread" in got.err
+    rc, got = plan_run(tmp_path, capsys, repo("child-a", caller_pin=NEW))
+    assert rc == 0 and "::warning" not in got.err and "NOTHING" not in got.out
+
+
+@pytest.mark.parametrize("stderr,expect", [("gh: Not Found (HTTP 404)", None), ("gh: Branch not protected (HTTP 404)", {}),
+                                           ("gh: Forbidden (HTTP 403)", "raise")])
+def test_s672_only_read_calls_with_the_right_token(stderr, expect, monkeypatch):
+    seen = []
+
+    def fake(argv, **kw):
+        seen.append((argv, kw["env"].get("GH_TOKEN")))
+        return subprocess.CompletedProcess(argv, 1, "", stderr)
+
+    monkeypatch.setenv("GH_TOKEN", "OWN")
+    monkeypatch.setattr(cb.subprocess, "run", fake)
+    if expect == "raise":
+        with pytest.raises(cb.Unread):
+            cb.gh_read("repos/o/r", token="CHILD")
+    else:
+        assert cb.gh_read("repos/o/r", token="CHILD") == expect
+    assert seen == [(["gh", "api", "repos/o/r"], "CHILD")]
