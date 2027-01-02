@@ -855,7 +855,7 @@ def _flags(**f):
 
 
 def test_s424_close_on_merge_off_at_the_base_ref_needs_no_closes_link(env):
-    pr = good(); pr["body"] = "## What\nNo link.\n"
+    pr = good(); pr["body"] = "## What\nRefs #67\n"   # story #723: off still names the story
     r, merged = env(pr=pr, features=_flags(**{"close-on-merge": False}))
     assert r.returncode == 0, r.stderr
     assert "contents/.shipquick/features.json?ref=dev" in merged.calls

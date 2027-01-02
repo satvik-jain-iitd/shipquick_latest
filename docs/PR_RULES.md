@@ -243,3 +243,6 @@ The push scan and the CI scan use gitleaks. A clean result does not cover the it
 **Release into `main` (story #722).** `disable-comments` and the literal step of `design-tokens` skip a line on a
 `release/*` branch into `main` unless git shows that line as added when `dev` is compared with the release. A new
 or moved line is still checked. With no `origin/dev`, nothing is skipped.
+
+**With `close-on-merge` off (story #723).** A pull request still names its story: `Refs #N` (or `Closes #N`), one word
+for each number. The story checks read those `Refs` lines. With the flag on, `Refs` links nothing.

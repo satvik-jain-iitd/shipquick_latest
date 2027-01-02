@@ -16,13 +16,58 @@ Rules:
 - A link that cannot be read or closed is named as `closure pending`, the others still close, and the exit code is 1.
 """
 import json
+import os
 import re
 import subprocess
 import sys
 
-from features import FeaturesError, remote_flag
+from features import FeaturesError, is_on, remote_flag
+from kit_branch import parse as kit_branch
 
 LINK = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)", re.I)
+
+
+REF = re.compile(r"\b(?:refs?|references?)\s+#(\d+)", re.I)   # story #723: names the story, never closes it
+
+
+def closing_on() -> bool:
+    """`close-on-merge` for the pull request being judged. In Actions: read from GitHub on the base branch, or the
+    kit branch the base's caller names, as the features job does. On a Mac: the local file."""
+    repo, base = os.environ.get("GH_REPO"), os.environ.get("GITHUB_BASE_REF")
+    if not (repo and base):
+        return is_on("close-on-merge")
+    out = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github.raw",
+                          f"repos/{repo}/contents/.github/workflows/shipquick-call.yml?ref={base}"], capture_output=True, text=True)
+    if out.returncode != 0 and "HTTP 404" not in out.stderr:
+        raise FeaturesError(f"cannot read shipquick-call.yml on {base}: {out.stderr.strip()}")
+    kit, why = kit_branch(out.stdout if out.returncode == 0 else "")
+    if why:
+        raise FeaturesError(why)
+    if kit:   # a missing branch answers 404 for the flag file too, which would read as "on"
+        found = subprocess.run(["gh", "api", f"repos/{repo}/branches/{kit}"], capture_output=True, text=True)
+        if found.returncode != 0:
+            raise FeaturesError(f"cannot read the kit branch {kit}: {found.stderr.strip()}")
+    return remote_flag(repo, kit or base, "close-on-merge")
+
+
+def story_numbers(body: str) -> list[str]:
+    """The issues a pull request body names for the story checks: Closes, and Refs when close-on-merge is off."""
+    found = LINK.findall(body)
+    if REF.search(body) and not closing_on():   # no Refs in the body: no flag is read
+        found += REF.findall(body)
+    return list(dict.fromkeys(found))
+
+
+def say_if_nothing_checked(checked: bool) -> None:
+    """Story #723: with close-on-merge off, a check that read no story says so. A message only: it never fails."""
+    if checked:
+        return
+    try:
+        off = not closing_on()
+    except FeaturesError:
+        return
+    if off:
+        print("no named issue is a user story: nothing was checked")
 
 
 def gh(*args):

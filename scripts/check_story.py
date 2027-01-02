@@ -13,7 +13,8 @@ import re
 import subprocess
 import sys
 
-from close_linked_issues import LINK   # one rule for "this body links an issue"
+from close_linked_issues import say_if_nothing_checked, story_numbers   # one rule for "this body names a story"
+from features import FeaturesError
 
 INLINE = re.compile(r"^[\s>*_-]*who does it[*_]*\s*:[*_]*\s*(.*)$", re.I | re.M)
 HEADING = re.compile(r"^#+\s*who does it\s*:?\s*\n+(?!#)(.*)$", re.I | re.M)
@@ -76,13 +77,19 @@ def size_warning(labels) -> str | None:
 
 
 def check_pr_body(body: str) -> str | None:
-    for n in dict.fromkeys(LINK.findall(body)):
+    try:
+        numbers = story_numbers(body)
+    except FeaturesError as e:
+        return f"cannot tell whether `Refs` names a story: {e}"
+    checked = False
+    for n in numbers:
         out = subprocess.run(["gh", "issue", "view", n, "--json", "labels,body,createdAt"], capture_output=True, text=True)
         if out.returncode != 0:
             return f"could not read issue #{n}: {out.stderr.strip()}"
         info = json.loads(out.stdout)
         if "user-story" not in {l["name"] for l in info["labels"]}:
             continue
+        checked = True
         created = (info.get("createdAt") or "")[:10]   # ISO dates compare as text
         if created < RULE_DATE:
             print(f"skip #{n}: story created before {RULE_DATE}, when the Who does it rule began")
@@ -98,6 +105,7 @@ def check_pr_body(body: str) -> str | None:
         warn = size_warning(names)
         if warn:
             print(f"warn: #{n} {warn}")
+    say_if_nothing_checked(checked)
     return None
 
 
