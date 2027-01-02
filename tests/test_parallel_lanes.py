@@ -83,7 +83,7 @@ def test_s14_the_sprint_lane_template_asks_for_files_per_story_and_a_foundation_
 def test_s14_the_release_guide_uses_a_release_branch_and_a_back_merge():
     text = (ROOT / "pm" / "agile" / "RELEASE_GUIDE.md").read_text(encoding="utf-8")
     assert "release/vX.Y.Z" in text and "back-merge" in text and "merge commit" in text.lower()
-    assert "Any merge method works" in text   # step 1 put main in the branch, so the release never hangs on the owner's choice of button
+    assert "Use a merge commit" in text and "a squash drops it" in text   # story #670: the notes name the tested commit, so it must reach main
     assert re.search(r"Optional\. Step 1 of the next release covers it", text)
 
 
