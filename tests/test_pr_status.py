@@ -192,6 +192,8 @@ ONE_RULE = {   # break one rule: (how, the actor of the one line, words in it)
                                  f.pr.update(reviews=[approval(login="dev")])), "reviewer qa, dev", "review"),
     "no_verdict": (lambda f: f.pr.update(reviews=[approval("Not checked: none")]), "reviewer qa", "Verdict"),
     "changes": (lambda f: f.pr.update(reviews=[approval(), approval(login="boss", state="CHANGES_REQUESTED")]), "author dev", "boss asks"),
+    "shipquick_file": (lambda f: setattr(f, "files", [{"filename": ".shipquick/mode"}]), "owner boss", "merge by hand"),
+    "no_not_checked": (lambda f: f.pr.update(reviews=[approval("Verdict: ok")]), "reviewer qa", "Not checked"),
     "contract": (lambda f: f.rc.update({"check_gate_contract.py": 1}), "maintainer", "not trusted"),
     "merge_gate_off": (lambda f: f.rc.update({"features.py": 1}), "owner boss", "merge gate is off"),
     "no_closes": (lambda f: f.pr.update(body="no link"), "author dev", "link"),
