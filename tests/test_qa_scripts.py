@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 QA = ROOT / "scripts" / "qa"
@@ -105,4 +106,8 @@ def test_s162_a_finding_with_a_closing_script_tag_cannot_break_out_of_the_page(t
 
 
 def test_s162_ci_pins_the_test_dependencies():
-    assert re.search(r"pip install pytest==\S+ pillow==\S+", (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    job = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["test"]
+    lines = [line.split("#")[0] for s in job["steps"] for line in s.get("run", "").splitlines() if "pip install" in line]
+    pins = [p for line in lines for p in line.split("pip install", 1)[1].split()]
+    assert all(re.fullmatch(r"[a-z-]+==\d+\.\d+\.\d+", p) for p in pins), pins   # every package on every line is pinned
+    assert {p.split("==")[0] for p in pins} >= {"pytest", "pytest-xdist", "execnet", "pillow", "pre-commit"}
