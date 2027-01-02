@@ -6,4 +6,5 @@ coder:
 reviewer:
   - satvik-jain-iitd
 owner: satvik-jain-iitd
+owner_approver: satvikjain395   # story #689: browser only, never logged in to gh
 shipquick_repo: satvik-jain-iitd/shipquick_latest
