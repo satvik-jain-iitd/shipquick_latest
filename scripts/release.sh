@@ -53,6 +53,36 @@ for f in "$notes" "docs/demos/$tag.md"; do
   git cat-file -e "HEAD:$f" 2>/dev/null || refuse "$f is not committed"
 done
 git show "HEAD:$notes" | grep -q '^## Rollback' || refuse "$notes has no '## Rollback' section"
+# story #670: the notes name the one commit that was tested, and what was proven about it. A typed line is not proof:
+# the commit is checked against git, the run against GitHub, the train against origin.
+section=$(git show "HEAD:$notes" | awk '/^## Candidate[[:space:]]*$/{f=1;next} /^## /{f=0} f')
+[ -n "$section" ] || refuse "$notes has no '## Candidate' section"
+field() { printf '%s\n' "$section" | sed -n "s/^$1:[[:space:]]*//p" | head -1 | sed 's/[[:space:]]*$//'; }
+for key in Commit "Gate run" Suite UAT Environment Train "Known defects"; do
+  value=$(field "$key")
+  { [ -n "$value" ] && [[ "$value" != *"<"* ]]; } || refuse "the '$key:' line under ## Candidate in $notes is empty or a placeholder"
+done
+cand=$(field Commit)
+[[ "$cand" =~ ^[0-9a-f]{40}$ ]] || refuse "'Commit:' in $notes is not a full commit id"
+git merge-base --is-ancestor "$cand" HEAD 2>/dev/null || refuse "the candidate $cand is not part of HEAD"
+changed=$(git diff --name-only --no-renames "$cand" HEAD) || refuse "cannot compare the candidate with HEAD"
+stale=$(printf '%s\n' "$changed" | grep -vxF -e "" -e "$notes" -e "docs/demos/$tag.md" | head -1 || true)
+[ -z "$stale" ] || refuse "the proof is stale: $stale changed after the candidate $cand"
+run_id=$(field "Gate run")
+[[ "$run_id" =~ ^[0-9]+$ ]] || refuse "'Gate run:' in $notes is not a run id"
+run_json=$(gh api "repos/$repo/actions/runs/$run_id") || refuse "cannot read the gate run $run_id"
+jq -e --arg c "$cand" --arg r "$repo" '.head_sha == $c and .status == "completed" and .conclusion == "success"
+  and .path == ".github/workflows/ci.yml" and .event == "push" and (.head_branch == "main" or .head_branch == "dev")
+  and .head_repository.full_name == $r' <<<"$run_json" >/dev/null \
+  || refuse "the gate run $run_id is not a green push run of ci.yml on main or dev for the candidate"
+! printf '%s\n' "$section" | grep -q '^- \[ \]' || refuse "an UAT line under ## Candidate is not ticked"
+trains=$(git ls-remote origin 'refs/heads/train/*') || refuse "cannot reach origin to read the train branches"
+while read -r train_sha train_ref; do
+  [ -z "$train_sha" ] || git merge-base --is-ancestor "$train_sha" HEAD 2>/dev/null || refuse "unfinished train: $train_ref is not in HEAD"
+done <<<"$trains"
+if git cat-file -e HEAD:.shipquick/freeze 2>/dev/null; then
+  why=$(git show HEAD:.shipquick/freeze | python3 "$HERE/check_freeze.py") || refuse "$why"
+fi
 # story SQ-CI-005B: only the push run of the trusted workflow on main proves this commit, never a check name alone.
 why=$(python3 "$HERE/check_gate_contract.py" --repo "$repo" --sha "$sha" --event push --branch main) || refuse "$why"
 

@@ -21,6 +21,7 @@ case "$*" in
   *"/contents/.github/workflows/ci.yml?"*) printf 'on: push\\njobs:\\n  gate:\\n    if: always()\\n' ;;
   *"/contents/.shipquick/required-checks.json?"*) echo "HTTP 404" >&2; exit 1 ;;   # story #650: no policy
   *"/contents/.github/workflows/checks.yml?"*) printf 'on: workflow_call\\njobs:\\n  gate:\\n    name: gate\\n' ;;
+  *"/actions/runs/1") jq -c --arg sha "$FAKE_GH_CAND" '.workflow_runs[0] | .head_sha = $sha' "$FAKE_GH_RUN" ;;
   *"/check-runs"*) echo '{"check_runs":[{"id":9,"name":"gate","conclusion":"success"}]}' ;;   # any workflow can post one
   *"/jobs"*) jq -c '.jobs[]' "$FAKE_GH_JSON" ;;
   *"actions/runs?head_sha=$FAKE_GH_SHA&"*) jq -c --arg sha "$FAKE_GH_SHA" '.workflow_runs[] | .head_sha = $sha' "$FAKE_GH_JSON" ;;
@@ -45,6 +46,12 @@ def check_runs(*runs, **run):
     return json.dumps({"workflow_runs": [one] if jobs else [], "jobs": jobs})
 
 
+def candidate(commit, **change):
+    lines = {"Commit": commit, "Gate run": "1", "Suite": "full suite, green", "UAT": "done by the owner",
+             "Environment": "none", "Train": "none", "Known defects": "none", **change}
+    return "\n## Candidate\n\n" + "".join(f"{k}: {v}\n" for k, v in lines.items()) + "- [x] the demo was run\n"
+
+
 @pytest.fixture
 def world(tmp_path):
     origin = tmp_path / "origin.git"
@@ -66,6 +73,10 @@ def world(tmp_path):
     old = git(work, "rev-parse", "HEAD")
     (work / "app.txt").write_text("v2\n", encoding="utf-8")
     git(work, "commit", "-qam", "feat: second")
+    cand = git(work, "rev-parse", "HEAD")
+    notes = work / "docs" / f"RELEASE_NOTES_{TAG}.md"
+    notes.write_text(notes.read_text(encoding="utf-8") + candidate(cand), encoding="utf-8")
+    git(work, "commit", "-qam", "docs: release notes")
     git(work, "push", "-q", "origin", "dev", "dev:main")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -74,19 +85,22 @@ def world(tmp_path):
     gh.chmod(0o755)
     checks = tmp_path / "checks.json"
     checks.write_text(check_runs(("gate", "completed", "success")), encoding="utf-8")
+    cand_run = tmp_path / "cand_run.json"   # the run named in the notes, apart from the run of HEAD
+    cand_run.write_text(check_runs(("gate", "completed", "success")), encoding="utf-8")
     log = tmp_path / "gh.log"
     log.write_text("", encoding="utf-8")
     git(work, "remote", "set-url", "origin", f"https://github.com/{REPO}.git")
     w = {"work": work, "origin": origin, "old": old, "bin": bin_dir, "checks": checks, "log": log,
-            "head": git(work, "rev-parse", "HEAD")}
+            "head": git(work, "rev-parse", "HEAD"), "cand": cand, "cand_run": cand_run}
     w["ls_log"] = offline_origin(w)
     return w
 
 
-def run(w, *args, sha=None, checks=None, repo=REPO):
+def run(w, *args, sha=None, checks=None, repo=REPO, cand_run=None):
     env = dict(os.environ)
     env.update({"PATH": f"{w['bin']}{os.pathsep}{env['PATH']}", "FAKE_GH_LOG": str(w["log"]),
-                "FAKE_GH_JSON": str(checks or w["checks"]), "FAKE_GH_SHA": sha or w["head"]})
+                "FAKE_GH_JSON": str(checks or w["checks"]), "FAKE_GH_SHA": sha or w["head"], "FAKE_GH_CAND": w["cand"],
+                "FAKE_GH_RUN": str(cand_run or w["cand_run"])})
     if repo:
         env["RELEASE_REPO"] = repo
     else:
@@ -99,6 +113,14 @@ def commit_and_push(w):
     git(w["work"], "commit", "-qm", "chore: more")
     git(w["work"], "push", "-q", str(w["origin"]), "dev", "dev:main")
     w["head"] = git(w["work"], "rev-parse", "HEAD")
+
+
+def retest(w):
+    """Take the candidate again at HEAD and commit new notes, as a person would after a code change."""
+    notes = w["work"] / "docs" / f"RELEASE_NOTES_{TAG}.md"
+    w["cand"] = git(w["work"], "rev-parse", "HEAD")
+    notes.write_text(notes.read_text(encoding="utf-8").split("\n## Candidate")[0] + candidate(w["cand"]), encoding="utf-8")
+    commit_and_push(w)
 
 
 def no_tag_anywhere(w):
@@ -152,6 +174,7 @@ def test_s324_the_shipquick_checks_gate_name_also_counts(world):
     (world["work"] / ".github" / "workflows").mkdir(parents=True)
     (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text(f"    uses: {REPO}/.github/workflows/checks.yml@{'c' * 40}\n", encoding="utf-8")   # a child
     commit_and_push(world)
+    retest(world)
     used = [{"path": f"{REPO}/.github/workflows/checks.yml@{'c' * 40}", "sha": "c" * 40}]
     world["checks"].write_text(check_runs(("shipquick-checks / gate", "completed", "success"), path=".github/workflows/shipquick-call.yml", referenced_workflows=used), encoding="utf-8")
     r = run(world, TAG, "--dry-run")
@@ -239,6 +262,7 @@ def test_sq005_the_kits_own_caller_template_does_not_block_its_release(world):
     (world["work"] / ".github" / "workflows").mkdir(parents=True)
     (world["work"] / ".github" / "workflows" / "shipquick-call.yml").write_text((ROOT / ".github/workflows/shipquick-call.yml").read_text(encoding="utf-8"), encoding="utf-8")
     commit_and_push(world)
+    retest(world)
     r = run(world, TAG, "--dry-run")
     assert r.returncode == 0, r.stderr
 
@@ -299,3 +323,91 @@ def test_sq005_a_second_push_url_does_not_release(world):
 def test_sq005_the_environment_cannot_name_the_repository(world):
     git(world["work"], "remote", "set-url", "origin", "https://github.com/someone/else.git")
     refused_release(world, "approved", repo=REPO)
+
+
+NOTES = f"docs/RELEASE_NOTES_{TAG}.md"
+
+
+def rewrite(w, old, new):
+    notes = w["work"] / NOTES
+    text = notes.read_text(encoding="utf-8")
+    assert old in text
+    notes.write_text(text.replace(old, new), encoding="utf-8")
+    commit_and_push(w)
+
+
+def refused(w, words, *args, **kw):
+    r = run(w, TAG, "--dry-run", **kw)
+    assert r.returncode == 1 and words in r.stderr, (r.stdout, r.stderr)
+    no_tag_anywhere(w)
+
+
+@pytest.mark.parametrize("key", ["Commit", "Gate run", "Suite", "UAT", "Environment", "Train", "Known defects"])
+@pytest.mark.parametrize("value", ["", "<fill in>"])
+def test_s670_a_missing_candidate_line_is_refused(world, key, value):
+    text = (world["work"] / NOTES).read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith(f"{key}:"))
+    rewrite(world, line, f"{key}: {value}")
+    refused(world, f"'{key}:' line")
+
+
+def test_s670_no_candidate_section_is_refused(world):
+    rewrite(world, "## Candidate", "## Other")
+    refused(world, "no '## Candidate' section")
+
+
+@pytest.mark.parametrize("path", ["app.txt", "docs/other.md", "docs/demos/v9.9.9.md"])
+def test_s670_a_code_change_after_the_candidate_is_stale(world, path):
+    (world["work"] / path).write_text("changed\n", encoding="utf-8")
+    commit_and_push(world)
+    refused(world, "stale")
+
+
+def test_s670_a_candidate_that_is_not_in_head_is_refused(world):
+    rewrite(world, world["cand"], "1" * 40)
+    refused(world, "not part of HEAD")
+
+
+@pytest.mark.parametrize("change", [{"conclusion": "failure"}, {"event": "pull_request"}, {"head_branch": "feat/x"},
+                                    {"path": ".github/workflows/other.yml"}, {"head_repository": {"full_name": "x/y"}}])
+def test_s670_a_typed_gate_run_is_checked_on_github(world, change):
+    data = json.loads(world["checks"].read_text())
+    data["workflow_runs"][0].update(change)
+    bad = world["bin"].parent / "bad.json"
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    refused(world, "gate run 1 is not", cand_run=bad)
+
+
+def test_s670_freeze_train_or_uat_stops_the_release(world):
+    git(world["work"], "push", "-q", str(world["origin"]), f"{world['old']}:refs/heads/train/done")
+    assert run(world, TAG, "--dry-run").returncode == 0   # a train that is in HEAD is finished
+    git(world["work"], "checkout", "-q", "-b", "side")
+    (world["work"] / "t.txt").write_text("t\n", encoding="utf-8")
+    git(world["work"], "add", "t.txt")
+    git(world["work"], "commit", "-qm", "feat: train")
+    git(world["work"], "push", "-q", str(world["origin"]), "side:refs/heads/train/x")
+    git(world["work"], "checkout", "-q", "dev")
+    refused(world, "unfinished train")
+
+
+def test_s670_an_unticked_uat_line_is_refused(world):
+    rewrite(world, "- [x] the demo was run", "- [ ] the demo was run")
+    refused(world, "not ticked")
+
+
+def test_s670_a_freeze_is_refused(world):
+    (world["work"] / ".shipquick" / "freeze").write_text("reason: hold\nuntil: 2099-01-01\n", encoding="utf-8")
+    git(world["work"], "add", "-A")
+    git(world["work"], "commit", "-qm", "chore: freeze")
+    world["cand"] = git(world["work"], "rev-parse", "HEAD")
+    notes = world["work"] / NOTES
+    head_notes = notes.read_text(encoding="utf-8").split("\n## Candidate")[0]
+    notes.write_text(head_notes + candidate(world["cand"]), encoding="utf-8")
+    commit_and_push(world)
+    refused(world, "frozen until")
+
+
+def test_s670_full_evidence_passes_and_tags_nothing(world):
+    r = run(world, TAG, "--dry-run")
+    assert r.returncode == 0, r.stderr
+    no_tag_anywhere(world)
