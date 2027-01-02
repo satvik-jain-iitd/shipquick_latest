@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import issue_notice  # noqa: E402  (the one gh reader)
-from close_linked_issues import LINK  # noqa: E402  (the one rule for "this body links an issue")
+from close_linked_issues import LINK, REF  # noqa: E402  (closing words, then Refs: a report reads both)
 
 gh_api = issue_notice.gh_api   # story #588: same use as scripts/adoption_scan.py
 
@@ -68,7 +68,8 @@ def _read_pr(repo, n, api):
     if runs.get("total_count", 0) > 100:
         return _unreadable(n, "more than 100 runs")
     issue = None
-    for num in dict.fromkeys(LINK.findall(pull.get("body") or "")):
+    body = pull.get("body") or ""
+    for num in dict.fromkeys(LINK.findall(body) + REF.findall(body)):
         found = api(f"repos/{repo}/issues/{num}")
         if not found:
             return _unreadable(n, "linked issue")

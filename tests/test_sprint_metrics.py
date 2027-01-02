@@ -158,3 +158,13 @@ def test_the_day_is_read_on_the_clock_the_offset_names(monkeypatch):
             else:
                 args += argv[i:i + 2]
         assert main(args, api=lambda p, token=None: seen.append(p)) == 2 and not seen
+
+
+def test_a_story_named_with_refs_is_counted_and_closes_comes_first(capsys):
+    routes = world()
+    routes[f"repos/{REPO}/pulls/564"]["body"] = "Refs #544\n"          # a project that closes by hand
+    routes[f"repos/{REPO}/pulls/565"]["body"] = "See refs #544\nFixes #700\n"
+    assert run(routes)[0] == 0
+    rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("| #")]
+    assert rows[0].startswith("| #564 | #544 | 120 |"), rows
+    assert rows[1].startswith("| #565 | #544 |"), rows   # #700 is read first and is no story
